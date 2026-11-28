@@ -1,0 +1,224 @@
+#include "s2m.h"
+#include "icons.h"
+#include "ui_font.h"
+
+#include <string.h>
+
+#define C_FRAME 0xFF202124u
+#define C_TAB 0xFF35363Au
+#define C_TOOLBAR 0xFF292A2Du
+#define C_PILL 0xFF202124u
+#define C_BORDER 0xFF3C4043u
+#define C_TEXT 0xFFE8EAEDu
+#define C_DIM 0xFF9AA0A6u
+#define C_DISABLED 0xFF5F6368u
+#define C_BLUE 0xFF8AB4F8u
+#define C_STAR 0xFFFDD663u
+
+static void fill_rect(uint32_t *fb, int w, int h, int x, int y, int rw, int rh,
+                      uint32_t c)
+{
+    int yy, xx;
+    for (yy = y; yy < y + rh; ++yy)
+        for (xx = x; xx < x + rw; ++xx)
+            if (xx >= 0 && yy >= 0 && xx < w && yy < h)
+                fb[yy * w + xx] = c;
+}
+
+static void fill_round(uint32_t *fb, int w, int h, int x, int y, int rw, int rh,
+                       int r, uint32_t c)
+{
+    int yy, xx;
+    if (r * 2 > rw)
+        r = rw / 2;
+    if (r * 2 > rh)
+        r = rh / 2;
+    for (yy = 0; yy < rh; ++yy) {
+        for (xx = 0; xx < rw; ++xx) {
+            int skip = 0;
+            if (xx < r && yy < r) {
+                int dx = r - 1 - xx, dy = r - 1 - yy;
+                skip = dx * dx + dy * dy > r * r;
+            } else if (xx >= rw - r && yy < r) {
+                int dx = xx - (rw - r), dy = r - 1 - yy;
+                skip = dx * dx + dy * dy > r * r;
+            } else if (xx < r && yy >= rh - r) {
+                int dx = r - 1 - xx, dy = yy - (rh - r);
+                skip = dx * dx + dy * dy > r * r;
+            } else if (xx >= rw - r && yy >= rh - r) {
+                int dx = xx - (rw - r), dy = yy - (rh - r);
+                skip = dx * dx + dy * dy > r * r;
+            }
+            if (!skip && x + xx >= 0 && y + yy >= 0 && x + xx < w &&
+                y + yy < h)
+                fb[(y + yy) * w + (x + xx)] = c;
+        }
+    }
+}
+
+static int ui_index(unsigned char c)
+{
+    if (c >= 32 && c <= 126)
+        return c - 32;
+    if (c >= 160)
+        return 95 + (c - 160);
+    return -1;
+}
+
+int s2m_ui_text_width(const char *text, int bold)
+{
+    const S2M_UiGlyph *font = bold ? s2m_ui_bold : s2m_ui_regular;
+    int x = 0;
+    if (text == NULL)
+        return 0;
+    while (*text) {
+        int idx = ui_index((unsigned char)*text);
+        if (idx >= 0)
+            x += font[idx].w;
+        text++;
+    }
+    return x;
+}
+
+int s2m_ui_text(uint32_t *fb, int fbw, int fbh, int x, int y,
+                const char *text, uint32_t color, int bold, int max_w)
+{
+    const S2M_UiGlyph *font = bold ? s2m_ui_bold : s2m_ui_regular;
+    int x0 = x;
+    int truncated = 0;
+    if (text == NULL)
+        return x;
+    while (*text) {
+        int idx = ui_index((unsigned char)*text);
+        int adv;
+        int row;
+        if (idx < 0) {
+            text++;
+            continue;
+        }
+        adv = font[idx].w;
+        if (max_w > 0 && x - x0 + adv > max_w) {
+            truncated = 1;
+            break;
+        }
+        for (row = 0; row < 16; ++row) {
+            unsigned short bits = font[idx].rows[row];
+            int col;
+            for (col = 0; col < 16; ++col) {
+                if (bits & (1 << col)) {
+                    int px = x + col, py = y + row;
+                    if (px >= 0 && py >= 0 && px < fbw && py < fbh)
+                        fb[py * fbw + px] = color;
+                }
+            }
+        }
+        x += adv;
+        text++;
+    }
+    if (truncated && max_w >= 10) {
+        int i;
+        for (i = 0; i < 3; ++i) {
+            int cx = x0 + max_w - (3 - i) * 4;
+            int row;
+            for (row = 14; row < 16; ++row) {
+                int col;
+                for (col = 0; col < 2; ++col) {
+                    int px = cx + col, py = y + row;
+                    if (px >= 0 && py >= 0 && px < fbw && py < fbh)
+                        fb[py * fbw + px] = color;
+                }
+            }
+        }
+    }
+    return x;
+}
+
+void s2m_draw_icon(uint32_t *fb, int fbw, int fbh, int x, int y, int icon,
+                   uint32_t color)
+{
+    int row, col;
+    if (icon < 0 || icon >= S2M_ICON_COUNT)
+        return;
+    for (row = 0; row < 16; ++row) {
+        unsigned short bits = s2m_icons[icon][row];
+        for (col = 0; col < 16; ++col) {
+            if (bits & (1 << col)) {
+                int px = x + col, py = y + row;
+                if (px >= 0 && py >= 0 && px < fbw && py < fbh)
+                    fb[py * fbw + px] = color;
+            }
+        }
+    }
+}
+
+static const char *display_url(const char *url)
+{
+    if (url == NULL)
+        return "";
+    if (strncmp(url, "https://", 8) == 0)
+        return url + 8;
+    if (strncmp(url, "http://", 7) == 0)
+        return url + 7;
+    if (strncmp(url, "file://", 7) == 0)
+        return url + 7;
+    return url;
+}
+
+void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st)
+{
+    int toolbar_y = S2M_CHROME_TABS_H;
+    int icon_y = toolbar_y + 12;
+    const char *title = st->tab_title != NULL && st->tab_title[0] != 0
+                            ? st->tab_title
+                            : "New Tab";
+    const char *url = display_url(st->url);
+
+    /* Tab strip. */
+    fill_rect(fb, w, h, 0, 0, w, S2M_CHROME_TABS_H, C_FRAME);
+    fill_round(fb, w, h, 8, 6, 220, 22, 8, C_TAB);
+    s2m_draw_icon(fb, w, h, 14, 9, S2M_ICON_GLOBE, C_DIM);
+    s2m_ui_text(fb, w, h, 36, 9, title, C_TEXT, 0, 156);
+    s2m_draw_icon(fb, w, h, 202, 9, S2M_ICON_CLOSE, C_DIM);
+    s2m_draw_icon(fb, w, h, 236, 9, S2M_ICON_PLUS, C_DIM);
+    fill_rect(fb, w, h, 0, S2M_CHROME_TABS_H - 1, w, 1, C_BORDER);
+
+    /* Toolbar. */
+    fill_rect(fb, w, h, 0, toolbar_y, w, S2M_CHROME_TOOLBAR_H, C_TOOLBAR);
+    s2m_draw_icon(fb, w, h, 12, icon_y, S2M_ICON_BACK,
+                  st->can_back ? C_TEXT : C_DISABLED);
+    s2m_draw_icon(fb, w, h, 40, icon_y, S2M_ICON_FORWARD,
+                  st->can_forward ? C_TEXT : C_DISABLED);
+    s2m_draw_icon(fb, w, h, 68, icon_y, S2M_ICON_RELOAD,
+                  st->loading ? C_BLUE : C_TEXT);
+
+    /* Omnibox pill. */
+    fill_round(fb, w, h, 96, toolbar_y + 6, 496, 28, 14, C_BORDER);
+    fill_round(fb, w, h, 97, toolbar_y + 7, 494, 26, 13, C_PILL);
+    s2m_draw_icon(fb, w, h, 108, icon_y + 2,
+                  strncmp(st->url != NULL ? st->url : "", "https://", 8) == 0
+                      ? S2M_ICON_LOCK
+                      : S2M_ICON_SEARCH,
+                  C_DIM);
+    s2m_ui_text(fb, w, h, 130, toolbar_y + 12, url, C_TEXT, 0, 410);
+    s2m_draw_icon(fb, w, h, 556, icon_y + 2,
+                  st->starred ? S2M_ICON_STAR : S2M_ICON_STAR_OUTLINE,
+                  st->starred ? C_STAR : C_DIM);
+    s2m_draw_icon(fb, w, h, 600, icon_y + 2, S2M_ICON_MENU, C_DIM);
+    fill_rect(fb, w, h, 0, S2M_CHROME_H - 1, w, 1, C_BORDER);
+
+    /* Link status bubble, like Chrome's bottom-left target preview. */
+    if (st->link_url != NULL && st->link_url[0] != 0) {
+        int tw = s2m_ui_text_width(st->link_url, 0);
+        int bw = tw + 24;
+        int bh = 22;
+        int bx = 8, by = h - bh - 8;
+        if (bw > 460)
+            bw = 460;
+        if (bw < 80)
+            bw = 80;
+        fill_round(fb, w, h, bx, by, bw, bh, 6, C_BORDER);
+        fill_round(fb, w, h, bx + 1, by + 1, bw - 2, bh - 2, 5, C_FRAME);
+        s2m_ui_text(fb, w, h, bx + 12, by + 3, st->link_url, C_BLUE, 0,
+                    bw - 20);
+    }
+}

@@ -1,0 +1,7 @@
+build/
+*.o
+*.elf
+*.ppm
+__pycache__/
+*.bak
+snapshots/

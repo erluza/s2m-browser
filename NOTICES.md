@@ -1,0 +1,41 @@
+# Avisos de terceros
+
+S2M Browser incluye tablas de bits generadas a partir de estos recursos.
+No se distribuyen los archivos TTF originales.
+
+## Font Awesome Free 6.x
+
+- Iconos: CC BY 4.0, Fonticons, Inc.
+- Fuentes: SIL OFL 1.1.
+- Código: MIT.
+- https://fontawesome.com/license/free
+- Texto completo: `assets/FONT-AWESOME-LICENSE.txt`.
+
+Iconos usados: back, forward, reload, home, search, star (solid y regular),
+ellipsis, xmark, plus, globe, lock, grip, image, info, warning, chevrons,
+bookmark, shield.
+
+## Noto Sans / Noto Sans Mono
+
+- Copyright Google.
+- SIL Open Font License 1.1.
+- https://fonts.google.com/noto
+- Texto completo: `assets/OFL.txt`.
+
+La fuente de página (8x16) y la fuente proporcional del chrome son bitmaps
+generados con Pillow a 13 px. La fuente UI incluye ASCII y Latin-1.
+
+## stb_image
+
+- Sean Barrett y colaboradores.
+- Dominio público / licencia MIT.
+- https://github.com/nothings/stb
+- Archivo: `src/stb_image.h`.
+
+Se usa para decodificar PNG, JPEG, GIF y BMP en el host y en la PS2.
+
+## UC Browser
+
+UC Browser Java 9.4.1 es propiedad de UC Mobile. S2M Browser no incluye ni
+redistribuye su bytecode. El análisis de `docs/ucbrowser-java-941.md` es
+clean-room: describe comportamiento observado y decisiones de diseño.
