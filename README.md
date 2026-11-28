@@ -99,7 +99,13 @@ DISPLAY=:99 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
   pcsx2-qt -datapath /tmp/pcsx2-s2m -nofullscreen -fastboot s2m.elf
 ```
 
-`F8` dentro de PCSX2 guarda un screenshot nativo en `snaps/`.
+`F8` dentro de PCSX2 guarda un screenshot nativo en `snaps/`. El script
+`tools/pcsx2_smoke.sh` arma el perfil aislado, arranca Xvfb/PCSX2 y guarda
+una captura:
+
+```sh
+tools/pcsx2_smoke.sh ./s2m.elf snapshots/ps2.png
+```
 
 ## Estructura
 

@@ -19,6 +19,7 @@ s = open(p).read()
 s = re.sub(r'(?m)^Renderer\s*=.*$', 'Renderer = 12', s)
 s = re.sub(r'(?m)^Backend\s*=.*$', 'Backend = Null', s)
 s = re.sub(r'(?m)^SetupWizardIncomplete\s*=.*$', 'SetupWizardIncomplete = false', s)
+s = re.sub(r'(?m)^AspectRatio\s*=.*$', 'AspectRatio = 4:3', s)
 open(p, 'w').write(s)
 PY
 if ! pgrep -x Xvfb >/dev/null 2>&1; then
@@ -26,17 +27,17 @@ if ! pgrep -x Xvfb >/dev/null 2>&1; then
         >/tmp/s2m-xvfb.log 2>&1 &
     sleep 1
 fi
-rm -f "$BASE/PCSX2/snaps"/*.png 2>/dev/null || true
+rm -f "$BASE/PCSX2/snaps/"*.png 2>/dev/null || true
 env -u WAYLAND_DISPLAY DISPLAY="$DISP" QT_QPA_PLATFORM=xcb \
     LIBGL_ALWAYS_SOFTWARE=1 XDG_CONFIG_HOME="$BASE" \
     pcsx2-qt -nofullscreen -fastboot "$ELF" >/tmp/s2m-pcsx2.log 2>&1 &
 PID=$!
 sleep 6
-DISPLAY="$DISP" python3 - <<'PY'
+DISPLAY="$DISP" S2M_DISPLAY="$DISP" python3 - <<'PY'
 from Xlib import display, X
 from Xlib.ext import xtest
-import time
-d = display.Display(':99')
+import os, time
+d = display.Display(os.environ.get('S2M_DISPLAY', ':99'))
 root = d.screen().root
 def find(w):
     try:
