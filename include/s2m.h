@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define S2M_VERSION "0.2.0"
+#define S2M_VERSION "0.3.0"
 
 /* Monospace cell. The embedded font is 8x16, baseline at row 12. */
 #define S2M_CELL_W 8
@@ -202,6 +202,9 @@ typedef struct S2M_ChromeState {
     int starred;
     int url_focused;
     struct S2M_TextInput *url_edit;
+    const char *tab_titles[4];
+    int tab_count;
+    int tab_active;
 } S2M_ChromeState;
 
 void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st);

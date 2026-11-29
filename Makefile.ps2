@@ -1,5 +1,5 @@
 EE_BIN = s2m.elf
-EE_OBJS = src/ps2_main.o src/arena.o src/html.o src/layout.o src/render.o src/dump.o src/chrome.o src/image.o src/ps2_net.o src/settings.o src/textinput.o src/ui.o src/ps2_input.o src/url.o
+EE_OBJS = src/ps2_main.o src/arena.o src/html.o src/layout.o src/render.o src/dump.o src/chrome.o src/image.o src/ps2_net.o src/settings.o src/textinput.o src/emoji.o src/ui.o src/ps2_input.o src/url.o
 EE_LIBS = -lgskit -ldmakit -lpad -lkbd -lmouse -lnetman -lps2ip -lpatches -lm
 EE_INCS = -Iinclude -Iassets -Isrc -I$(GSKIT)/include
 EE_LDFLAGS = -L$(GSKIT)/lib

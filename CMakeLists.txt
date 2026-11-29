@@ -17,6 +17,7 @@ add_library(s2m_core STATIC
   src/image.c
   src/settings.c
   src/textinput.c
+  src/emoji.c
   src/ui.c
   src/url.c
   src/http.c

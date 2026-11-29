@@ -1,5 +1,6 @@
 #include "s2m.h"
 #include "font8x16.h"
+#include "emoji.h"
 
 #include <string.h>
 
@@ -13,6 +14,27 @@ static void putpx(uint32_t *fb, int fbw, int fbh, int x, int y, uint32_t c)
     if (x < 0 || y < 0 || x >= fbw || y >= fbh)
         return;
     fb[y * fbw + x] = c;
+}
+
+static void putpx_alpha(uint32_t *fb, int fbw, int fbh, int x, int y,
+                        uint32_t c, int alpha)
+{
+    uint32_t d;
+    uint32_t r, g, b;
+    if (alpha <= 0 || x < 0 || y < 0 || x >= fbw || y >= fbh)
+        return;
+    if (alpha >= 255) {
+        fb[y * fbw + x] = c;
+        return;
+    }
+    d = fb[y * fbw + x];
+    r = (((c >> 16) & 0xFF) * (uint32_t)alpha +
+         ((d >> 16) & 0xFF) * (uint32_t)(255 - alpha)) / 255;
+    g = (((c >> 8) & 0xFF) * (uint32_t)alpha +
+         ((d >> 8) & 0xFF) * (uint32_t)(255 - alpha)) / 255;
+    b = ((c & 0xFF) * (uint32_t)alpha +
+         (d & 0xFF) * (uint32_t)(255 - alpha)) / 255;
+    fb[y * fbw + x] = 0xFF000000u | (r << 16) | (g << 8) | b;
 }
 
 static void fill(uint32_t *fb, int fbw, int fbh, int x, int y, int w, int h,
@@ -87,34 +109,60 @@ static uint32_t theme_color(uint32_t c, int dark)
 static void draw_run(uint32_t *fb, int fbw, int fbh, const S2M_Run *r,
                      int scroll, int dark)
 {
-    int i, scale = r->scale > 1 ? 2 : 1;
-    const unsigned char (*font)[16] = r->bold ? s2m_font_bold : s2m_font_regular;
+    int i = 0, scale = r->scale > 1 ? 2 : 1;
+    const unsigned char (*font)[16][8] = r->bold ? s2m_font_bold : s2m_font_regular;
     int top = r->y - scroll;
     uint32_t color = theme_color(r->color, dark);
+    int pen = r->x;
     if (top + S2M_CELL_H * scale < 0 || top > fbh)
         return;
-    for (i = 0; i < r->text.len; ++i) {
+    while (i < r->text.len) {
         unsigned char ch = (unsigned char)r->text.p[i];
-        int gx = r->x + i * S2M_CELL_W * scale;
-        int row;
+        if (ch == 0x1F && i + 1 < r->text.len) {
+            int idx = (int)(unsigned char)r->text.p[i + 1] - 1;
+            const unsigned int *px = s2m_emoji_pixels(idx);
+            int ey, ex;
+            if (px != NULL) {
+                for (ey = 0; ey < 16; ++ey)
+                    for (ex = 0; ex < 16; ++ex) {
+                        uint32_t c = px[ey * 16 + ex];
+                        int a = (int)(c >> 24);
+                        int py = top + ey * scale;
+                        int pxx = pen + ex * scale;
+                        int sy, sx;
+                        for (sy = 0; sy < scale; ++sy)
+                            for (sx = 0; sx < scale; ++sx)
+                                putpx_alpha(fb, fbw, fbh, pxx + sx,
+                                            py + sy, c | 0xFF000000u, a);
+                    }
+            }
+            pen += 16 * scale;
+            i += 2;
+            continue;
+        }
         if (ch < 32)
             ch = '?';
-        for (row = 0; row < 16; ++row) {
-            unsigned char bits = font[ch][row];
-            int col;
-            if (!bits)
-                continue;
-            for (col = 0; col < 8; ++col) {
-                if (bits & (0x80u >> col)) {
-                    int px = gx + col * scale;
+        {
+            int row;
+            for (row = 0; row < 16; ++row) {
+                const unsigned char *rb = font[ch][row];
+                int col;
+                for (col = 0; col < 8; ++col) {
+                    int a = (rb[col >> 1] >> ((col & 1) ? 0 : 4)) & 0xF;
+                    int px = pen + col * scale;
                     int py = top + row * scale;
                     int sy, sx;
+                    if (a == 0)
+                        continue;
                     for (sy = 0; sy < scale; ++sy)
                         for (sx = 0; sx < scale; ++sx)
-                            putpx(fb, fbw, fbh, px + sx, py + sy, color);
+                            putpx_alpha(fb, fbw, fbh, px + sx, py + sy,
+                                        color, a * 17);
                 }
             }
         }
+        pen += 8 * scale;
+        i++;
     }
     if (r->underline) {
         int uy = top + 14 * scale;
@@ -187,11 +235,12 @@ void s2m_draw_text(uint32_t *fb, int fbw, int fbh, int x, int y,
         if (ch < 32)
             ch = '?';
         for (row = 0; row < 16; ++row) {
-            unsigned char bits = s2m_font_regular[ch][row];
+            const unsigned char *rb = s2m_font_regular[ch][row];
             int col;
             for (col = 0; col < 8; ++col) {
-                if (bits & (0x80u >> col))
-                    putpx(fb, fbw, fbh, gx + col, y + row, color);
+                int a = (rb[col >> 1] >> ((col & 1) ? 0 : 4)) & 0xF;
+                if (a)
+                    putpx_alpha(fb, fbw, fbh, gx + col, y + row, color, a * 17);
             }
         }
     }

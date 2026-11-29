@@ -15,7 +15,8 @@ enum {
     S2M_HIT_OPT_DELETE,
     S2M_HIT_OPT_ADD,
     S2M_HIT_OPT_CLEAR,
-    S2M_HIT_OPT_BACK
+    S2M_HIT_OPT_BACK,
+    S2M_HIT_VK_KEY
 };
 
 typedef struct S2M_UiHit {
@@ -50,5 +51,15 @@ void s2m_ui_options_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
                          const char *net_info, const char *status, int dark,
                          S2M_UiHits *hits);
 void s2m_ui_cursor(uint32_t *fb, int w, int h, int x, int y);
+void s2m_ui_vk_draw(uint32_t *fb, int w, int h, int row, int col, int shift,
+                    int dark, S2M_TextInput *field, S2M_UiHits *hits);
+const char *s2m_vk_rows(int row);
+int s2m_vk_cols(void);
+
+#define S2M_VK_SHIFT 100
+#define S2M_VK_SPACE 101
+#define S2M_VK_BACKSPACE 102
+#define S2M_VK_ENTER 103
+#define S2M_VK_CLOSE 104
 
 #endif

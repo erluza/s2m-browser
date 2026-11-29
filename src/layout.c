@@ -18,6 +18,21 @@ static int cw(const S2M_Style *s)
     return S2M_CELL_W * (s->scale > 1 ? 2 : 1);
 }
 
+static int text_px(S2M_Str text, int scale)
+{
+    int i = 0, w = 0;
+    while (i < text.len) {
+        if ((unsigned char)text.p[i] == 0x1F && i + 1 < text.len) {
+            w += 16 * scale;
+            i += 2;
+        } else {
+            w += 8 * scale;
+            i++;
+        }
+    }
+    return w;
+}
+
 static int lh(const S2M_Style *s)
 {
     return S2M_CELL_H * (s->scale > 1 ? 2 : 1);
@@ -78,7 +93,7 @@ static int add_run(B *b, S2M_Str text, const S2M_Style *st, int href)
     r->text = text;
     r->x = (int16_t)b->x;
     r->y = (int16_t)b->y;
-    r->w = (uint16_t)(text.len * cw(st));
+    r->w = (uint16_t)text_px(text, st->scale > 1 ? 2 : 1);
     r->color = st->color;
     r->href = (int16_t)href;
     r->bold = st->bold;
@@ -125,24 +140,36 @@ static void emit_word(B *b, S2M_Str text, const S2M_Style *st, int href)
     int w;
     if (text.len <= 0)
         return;
-    w = text.len * cell;
+    w = text_px(text, st->scale > 1 ? 2 : 1);
     if (b->line_used && b->x + w > b->right)
         flush_line(b);
     while (w > b->right - b->left && b->right - b->left >= cell) {
-        int maxchars = (b->right - b->left) / cell;
+        int i = 0, acc = 0;
         S2M_Str part;
-        if (maxchars <= 0)
+        while (i < text.len) {
+            int adv;
+            int step = 1;
+            if ((unsigned char)text.p[i] == 0x1F && i + 1 < text.len) {
+                adv = 16 * (st->scale > 1 ? 2 : 1);
+                step = 2;
+            } else {
+                adv = cell;
+            }
+            if (acc + adv > b->right - b->left)
+                break;
+            acc += adv;
+            i += step;
+        }
+        if (i == 0)
             return;
-        if (maxchars > text.len)
-            maxchars = text.len;
         part.p = text.p;
-        part.len = maxchars;
+        part.len = i;
         add_run(b, part, st, href);
-        b->x += maxchars * cell;
+        b->x += acc;
         flush_line(b);
-        text.p += maxchars;
-        text.len -= maxchars;
-        w = text.len * cell;
+        text.p += i;
+        text.len -= i;
+        w = text_px(text, st->scale > 1 ? 2 : 1);
         if (w <= 0)
             return;
     }

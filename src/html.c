@@ -2,6 +2,7 @@
 
 #include <string.h>
 #include <strings.h>
+#include "emoji.h"
 
 /* ------------------------------------------------------------- tag table */
 
@@ -249,10 +250,20 @@ static int decode_entities(const char *s, int len, char *out, int cap)
                     v = entity_byte(s + i + 1, semi - i - 1);
                 }
                 if (v >= 0) {
-                    if (v > 255)
-                        v = '?';
-                    if (o < cap - 1)
+                    int ej = -1;
+                    if (v > 255) {
+                        ej = s2m_emoji_index((unsigned int)v);
+                        if (ej < 0)
+                            v = '?';
+                    }
+                    if (ej >= 0) {
+                        if (o < cap - 2) {
+                            out[o++] = 0x1F;
+                            out[o++] = (char)(ej + 1);
+                        }
+                    } else if (o < cap - 1) {
                         out[o++] = (char)v;
+                    }
                     i = semi + 1;
                     continue;
                 }

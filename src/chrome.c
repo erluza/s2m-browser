@@ -2,6 +2,7 @@
 #include "icons.h"
 #include "ui_font.h"
 #include "textinput.h"
+#include "emoji.h"
 
 #include <string.h>
 
@@ -71,7 +72,7 @@ static int font_width(int idx, int bold)
     return (bold ? s2m_ui_bold : s2m_ui_regular)[idx].w;
 }
 
-static unsigned short font_rows(int idx, int bold, int row)
+static const unsigned char *font_rows(int idx, int bold, int row)
 {
     return (bold ? s2m_ui_bold : s2m_ui_regular)[idx].rows[row];
 }
@@ -92,12 +93,23 @@ void s2m_ui_glyph(uint32_t *fb, int fbw, int fbh, int x, int y,
     if (idx < 0)
         return;
     for (row = 0; row < 16; ++row) {
-        unsigned short bits = font[idx].rows[row];
+        const unsigned char *rb = font[idx].rows[row];
         for (col = 0; col < 16; ++col) {
-            if (bits & (1 << col)) {
+            int a = (rb[col >> 1] >> ((col & 1) ? 0 : 4)) & 0xF;
+            if (a) {
                 int px = x + col, py = y + row;
-                if (px >= 0 && py >= 0 && px < fbw && py < fbh)
-                    fb[py * fbw + px] = color;
+                uint32_t d;
+                if (px < 0 || py < 0 || px >= fbw || py >= fbh)
+                    continue;
+                d = fb[py * fbw + px];
+                fb[py * fbw + px] =
+                    0xFF000000u |
+                    ((((color >> 16) & 0xFF) * (uint32_t)(a * 17) +
+                      ((d >> 16) & 0xFF) * (uint32_t)(255 - a * 17)) / 255 << 16) |
+                    ((((color >> 8) & 0xFF) * (uint32_t)(a * 17) +
+                      ((d >> 8) & 0xFF) * (uint32_t)(255 - a * 17)) / 255 << 8) |
+                    (((color & 0xFF) * (uint32_t)(a * 17) +
+                      (d & 0xFF) * (uint32_t)(255 - a * 17)) / 255);
             }
         }
     }
@@ -112,7 +124,7 @@ int s2m_ui_text_scaled(uint32_t *fb, int fbw, int fbh, int x, int y,
         scale = 1;
     while (text != NULL && *text) {
         int idx = ui_index((unsigned char)*text);
-        int adv, row, col, sy, sx;
+        int adv, row, col;
         if (idx < 0) {
             text++;
             continue;
@@ -121,16 +133,28 @@ int s2m_ui_text_scaled(uint32_t *fb, int fbw, int fbh, int x, int y,
         if (max_w > 0 && x - x0 + adv > max_w)
             break;
         for (row = 0; row < 16; ++row) {
-            unsigned short bits = font_rows(idx, bold, row);
+            const unsigned char *rb = font_rows(idx, bold, row);
             for (col = 0; col < 16; ++col) {
-                if (bits & (1 << col)) {
+                int a = (rb[col >> 1] >> ((col & 1) ? 0 : 4)) & 0xF;
+                if (a) {
                     int px = x + col * scale;
                     int py = y + row * scale;
+                    int sy, sx;
                     for (sy = 0; sy < scale; ++sy)
-                        for (sx = 0; sx < scale; ++sx)
-                            if (px + sx >= 0 && py + sy >= 0 &&
-                                px + sx < fbw && py + sy < fbh)
-                                fb[(py + sy) * fbw + px + sx] = color;
+                        for (sx = 0; sx < scale; ++sx) {
+                            int xx = px + sx, yy = py + sy;
+                            uint32_t d;
+                            if (xx < 0 || yy < 0 || xx >= fbw || yy >= fbh)
+                                continue;
+                            d = fb[yy * fbw + xx];
+                            fb[yy * fbw + xx] = 0xFF000000u |
+                                ((((color >> 16) & 0xFF) * (uint32_t)(a * 17) +
+                                  ((d >> 16) & 0xFF) * (uint32_t)(255 - a * 17)) / 255 << 16) |
+                                ((((color >> 8) & 0xFF) * (uint32_t)(a * 17) +
+                                  ((d >> 8) & 0xFF) * (uint32_t)(255 - a * 17)) / 255 << 8) |
+                                (((color & 0xFF) * (uint32_t)(a * 17) +
+                                  (d & 0xFF) * (uint32_t)(255 - a * 17)) / 255);
+                        }
                 }
             }
         }
@@ -147,9 +171,17 @@ int s2m_ui_text_width(const char *text, int bold)
     if (text == NULL)
         return 0;
     while (*text) {
-        int idx = ui_index((unsigned char)*text);
-        if (idx >= 0)
-            x += font[idx].w;
+        unsigned char ch = (unsigned char)*text;
+        if (ch == 0x1F && text[1] != 0) {
+            x += 16;
+            text += 2;
+            continue;
+        }
+        {
+            int idx = ui_index(ch);
+            if (idx >= 0)
+                x += font[idx].w;
+        }
         text++;
     }
     return x;
@@ -164,31 +196,73 @@ int s2m_ui_text(uint32_t *fb, int fbw, int fbh, int x, int y,
     if (text == NULL)
         return x;
     while (*text) {
-        int idx = ui_index((unsigned char)*text);
-        int adv;
-        int row;
-        if (idx < 0) {
-            text++;
+        unsigned char ch = (unsigned char)*text;
+        if (ch == 0x1F && text[1] != 0) {
+            int idx = (int)(unsigned char)text[1] - 1;
+            const unsigned int *px = s2m_emoji_pixels(idx);
+            int ey, ex;
+            if (max_w > 0 && x - x0 + 16 > max_w) {
+                truncated = 1;
+                break;
+            }
+            if (px != NULL)
+                for (ey = 0; ey < 16; ++ey)
+                    for (ex = 0; ex < 16; ++ex) {
+                        uint32_t c = px[ey * 16 + ex];
+                        int a = (int)(c >> 24);
+                        int xx = x + ex, yy = y + ey;
+                        if (a && xx >= 0 && yy >= 0 && xx < fbw && yy < fbh) {
+                            uint32_t d = fb[yy * fbw + xx];
+                            fb[yy * fbw + xx] = 0xFF000000u |
+                                ((((c >> 16) & 0xFF) * (uint32_t)a +
+                                  ((d >> 16) & 0xFF) * (uint32_t)(255 - a)) / 255 << 16) |
+                                ((((c >> 8) & 0xFF) * (uint32_t)a +
+                                  ((d >> 8) & 0xFF) * (uint32_t)(255 - a)) / 255 << 8) |
+                                (((c & 0xFF) * (uint32_t)a +
+                                  (d & 0xFF) * (uint32_t)(255 - a)) / 255);
+                        }
+                    }
+            x += 16;
+            text += 2;
             continue;
         }
-        adv = font[idx].w;
-        if (max_w > 0 && x - x0 + adv > max_w) {
-            truncated = 1;
-            break;
-        }
-        for (row = 0; row < 16; ++row) {
-            unsigned short bits = font[idx].rows[row];
-            int col;
-            for (col = 0; col < 16; ++col) {
-                if (bits & (1 << col)) {
-                    int px = x + col, py = y + row;
-                    if (px >= 0 && py >= 0 && px < fbw && py < fbh)
-                        fb[py * fbw + px] = color;
+        {
+            int idx = ui_index(ch);
+            int adv;
+            int row;
+            if (idx < 0) {
+                text++;
+                continue;
+            }
+            adv = font[idx].w;
+            if (max_w > 0 && x - x0 + adv > max_w) {
+                truncated = 1;
+                break;
+            }
+            for (row = 0; row < 16; ++row) {
+                const unsigned char *rb = font[idx].rows[row];
+                int col;
+                for (col = 0; col < 16; ++col) {
+                    int a = (rb[col >> 1] >> ((col & 1) ? 0 : 4)) & 0xF;
+                    if (a) {
+                        int px = x + col, py = y + row;
+                        uint32_t d;
+                        if (px < 0 || py < 0 || px >= fbw || py >= fbh)
+                            continue;
+                        d = fb[py * fbw + px];
+                        fb[py * fbw + px] = 0xFF000000u |
+                            ((((color >> 16) & 0xFF) * (uint32_t)(a * 17) +
+                              ((d >> 16) & 0xFF) * (uint32_t)(255 - a * 17)) / 255 << 16) |
+                            ((((color >> 8) & 0xFF) * (uint32_t)(a * 17) +
+                              ((d >> 8) & 0xFF) * (uint32_t)(255 - a * 17)) / 255 << 8) |
+                            (((color & 0xFF) * (uint32_t)(a * 17) +
+                              (d & 0xFF) * (uint32_t)(255 - a * 17)) / 255);
+                    }
                 }
             }
+            x += adv;
+            text++;
         }
-        x += adv;
-        text++;
     }
     if (truncated && max_w >= 10) {
         int i;
@@ -250,11 +324,25 @@ void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st)
 
     /* Tab strip. */
     fill_rect(fb, w, h, 0, 0, w, S2M_CHROME_TABS_H, C_FRAME);
-    fill_round(fb, w, h, 8, 6, 220, 22, 8, C_TAB);
-    s2m_draw_icon(fb, w, h, 14, 9, S2M_ICON_GLOBE, C_DIM);
-    s2m_ui_text(fb, w, h, 36, 9, title, C_TEXT, 0, 156);
-    s2m_draw_icon(fb, w, h, 202, 9, S2M_ICON_CLOSE, C_DIM);
-    s2m_draw_icon(fb, w, h, 236, 9, S2M_ICON_PLUS, C_DIM);
+    {
+        int n = st->tab_count;
+        int i;
+        if (n < 1) n = 1;
+        if (n > 4) n = 4;
+        for (i = 0; i < n; ++i) {
+            int x = 8 + i * 148;
+            const char *tt = (st->tab_titles[i] != NULL &&
+                              st->tab_titles[i][0] != 0)
+                                 ? st->tab_titles[i]
+                                 : (i == 0 ? title : "New Tab");
+            if (i == st->tab_active)
+                fill_round(fb, w, h, x, 6, 144, 22, 8, C_TAB);
+            s2m_draw_icon(fb, w, h, x + 6, 9, S2M_ICON_GLOBE, C_DIM);
+            s2m_ui_text(fb, w, h, x + 26, 9, tt, C_TEXT, 0, 96);
+            s2m_draw_icon(fb, w, h, x + 126, 9, S2M_ICON_CLOSE, C_DIM);
+        }
+        s2m_draw_icon(fb, w, h, 8 + n * 148, 9, S2M_ICON_PLUS, C_DIM);
+    }
     fill_rect(fb, w, h, 0, S2M_CHROME_TABS_H - 1, w, 1, C_BORDER);
 
     /* Toolbar. */
@@ -267,23 +355,23 @@ void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st)
                   st->loading ? C_BLUE : C_TEXT);
 
     /* Omnibox pill. */
-    fill_round(fb, w, h, 96, toolbar_y + 6, 496, 28, 14,
+    fill_round(fb, w, h, 96, toolbar_y + 6, w - 144, 28, 14,
                st->url_focused ? C_BLUE : C_BORDER);
-    fill_round(fb, w, h, 97, toolbar_y + 7, 494, 26, 13, C_PILL);
+    fill_round(fb, w, h, 97, toolbar_y + 7, w - 146, 26, 13, C_PILL);
     s2m_draw_icon(fb, w, h, 108, icon_y + 2,
                   strncmp(st->url != NULL ? st->url : "", "https://", 8) == 0
                       ? S2M_ICON_LOCK
                       : S2M_ICON_SEARCH,
                   C_DIM);
     if (st->url_focused && st->url_edit != NULL)
-        s2m_text_draw(fb, w, h, st->url_edit, 130, toolbar_y + 12, 410,
+        s2m_text_draw(fb, w, h, st->url_edit, 130, toolbar_y + 12, w - 240,
                       C_TEXT, C_BLUE, C_TEXT, "Enter an address");
     else
-        s2m_ui_text(fb, w, h, 130, toolbar_y + 12, url, C_TEXT, 0, 410);
-    s2m_draw_icon(fb, w, h, 556, icon_y + 2,
+        s2m_ui_text(fb, w, h, 130, toolbar_y + 12, url, C_TEXT, 0, w - 240);
+    s2m_draw_icon(fb, w, h, w - 84, icon_y + 2,
                   st->starred ? S2M_ICON_STAR : S2M_ICON_STAR_OUTLINE,
                   st->starred ? C_STAR : C_DIM);
-    s2m_draw_icon(fb, w, h, 600, icon_y + 2, S2M_ICON_MENU, C_DIM);
+    s2m_draw_icon(fb, w, h, w - 40, icon_y + 2, S2M_ICON_MENU, C_DIM);
     fill_rect(fb, w, h, 0, S2M_CHROME_H - 1, w, 1, C_BORDER);
 
     /* Link status bubble, like Chrome's bottom-left target preview. */

@@ -2,6 +2,7 @@
 
 #include <string.h>
 #include <strings.h>
+#include "emoji.h"
 
 void s2m_arena_init(S2M_Arena *a, void *buf, size_t cap)
 {
@@ -155,8 +156,19 @@ int s2m_utf8_to_latin1(const char *src, int len, char *dst, int cap)
             cp = '.';
         else if (cp == 0x20AC)
             cp = 'E';
-        else if (cp > 0xFF || (cp >= 0x80 && cp < 0xA0))
+        else if (cp >= 0x80 && cp < 0xA0)
             cp = '?';
+        if (cp > 0xFF) {
+            int ej = s2m_emoji_index(cp);
+            if (ej >= 0) {
+                if (o < cap - 2) {
+                    dst[o++] = 0x1F;
+                    dst[o++] = (char)(ej + 1);
+                }
+                continue;
+            }
+            cp = '?';
+        }
         if (o < cap - 1)
             dst[o++] = (char)cp;
         else

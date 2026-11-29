@@ -19,7 +19,7 @@ static int s_kbd;
 static int s_mouse;
 static int s_mods;
 static int s_caps;
-static int s_mouse_x = 320, s_mouse_y = 224;
+static int s_mouse_x = 360, s_mouse_y = 240;
 static int s_buttons, s_prev_buttons;
 static int s_wheel;
 
@@ -97,7 +97,7 @@ void s2m_input_init(void)
     r = PS2MouseInit();
     if (r >= 0) {
         PS2MouseSetReadMode(PS2MOUSE_READMODE_DIFF);
-        PS2MouseSetBoundary(0, 639, 0, 447);
+        PS2MouseSetBoundary(0, 719, 0, 479);
         PS2MouseSetPosition(s_mouse_x, s_mouse_y);
         PS2MouseSetAccel(1.4f);
         s_mouse = 1;
@@ -204,8 +204,8 @@ void s2m_input_poll(S2M_InputFrame *f)
                 s_mouse_y += (int)m.y;
                 if (s_mouse_x < 0) s_mouse_x = 0;
                 if (s_mouse_y < 0) s_mouse_y = 0;
-                if (s_mouse_x > 639) s_mouse_x = 639;
-                if (s_mouse_y > 447) s_mouse_y = 447;
+                if (s_mouse_x > 719) s_mouse_x = 719;
+                if (s_mouse_y > 479) s_mouse_y = 479;
                 f->mouse_moved = 1;
             }
             s_wheel = (int)m.wheel;

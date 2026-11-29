@@ -5,58 +5,61 @@ Sin fechas: cada hito termina con un artefacto ejecutable y una medición.
 ## Hecho
 
 - Motor HTML tolerante, CSS inline, tablas, listas, formularios, enlaces.
-- Layout entero, fuente 8x16, tema claro/oscuro.
-- Imágenes PNG/JPEG/GIF/BMP con alfa y escalado.
-- Chrome oscuro con pestaña, toolbar, omnibox, estrella y menú.
-- Pantalla de carga con progreso y etapas en inglés.
-- Index nativo con bookmarks y campo de dirección.
+- Layout entero, tema claro/oscuro, imágenes PNG/JPEG/GIF/BMP.
+- Fuentes Noto Sans/Mono con antialiasing de 4 bits, regular y bold.
+- 76 emoji a color de Noto Color Emoji, tokens en texto y chrome.
+- Chrome oscuro con pestañas reales, toolbar, omnibox, estrella y menú.
+- Cuatro pestañas con URL, título, scroll, selección e historial propios.
+- Pantalla de carga con progreso; pad inicializado antes de red/USB.
+- Index nativo con bookmarks, campo de dirección y emoji.
 - Omnibox editable con teclado, selección, Ctrl+A/C/V/X y atajos.
+- Teclado virtual 4x11 en omnibox, Home URL y Proxy, con vista previa.
 - Teclado y mouse USB (IRX embebidos, HID, repetición, cursor).
-- Opciones reales persistidas: imágenes, tema, scrollbar, red, start,
-  home, proxy, historial y reset.
+- Opciones reales persistidas: imágenes, tema, scrollbar, aspecto, red,
+  start, home, proxy, historial y reset.
 - Bookmarks e historial con UI, apertura, borrado y persistencia.
+- 16:9 (720x480) y viewport 4:3 (640 centrado) con switch en caliente.
+- HTTP/IPv4, DHCP, DNS con fallback, proxy, imágenes remotas y timeouts.
+- Cookies de sesión y redirecciones 3xx con hasta cinco saltos.
+- Proxy JS con Chromium headless y selftest.
 - Host `s2m-host` con dump, PPM y previews de UI.
-- ELF de PS2 con gsKit, pad, páginas embebidas y HTTP sobre IPv4.
-- DHCP, DNS con fallback 1.1.1.1, proxy HTTP, imágenes remotas y timeouts.
+- ELF de PS2 con gsKit, pad, páginas embebidas y capturas F8.
 
 ## Siguiente
 
 ### Red y proxy
 
-- HTTPS por CONNECT o proxy que termina TLS.
-- Redirecciones HTTP y cookies en PS2.
+- HTTPS por CONNECT o proxy que termine TLS.
+- Proxy JS alcanzable desde PCSX2 (VPS/IP pública/túnel).
 - Medir: página local < 5 s, heap EE < 10 MB, sin bloquear el frame loop.
+- Persistencia de cookies con expiración, si se justifica.
 
 ### Proxy S2M
 
-- Servidor Python stdlib, mismo modelo que `proxy/` de OptiCraft: CLI,
-  selftest y logs.
-- Modo `html`: limpia scripts/iframes, reescribe URLs y entrega HTML mínimo.
-- Modo `dl`: ejecuta la página completa (incluido JS) y manda un display
-  list de runs posicionados para 640x448.
+- Modo `dl`: display list de runs posicionados, además del DOM.
 - Cabecera de capacidades tipo `X-UCBrowser-Device`:
-  `pi(640x448);mem(8M);img(0|1);js(0|1);enc(gzip)`.
-- Sin TLS en la consola: el proxy termina TLS.
+  `pi(720x480);mem(8M);img(0|1);js(0|1);enc(gzip)`.
+- Soporte CONNECT/TLS.
+- Caché de assets y límites de tamaño.
 
 ### Navegación
 
-- Editar la omnibox con teclado USB o teclado en pantalla.
-- Pestañas reales (`+` y cerrar), no decorativas.
-- Bookmarcos, historial y caché persistentes en `mass:`/`mc0:`.
-- Manejo de `file://`, `s2m://` y `data:`.
+- Caché de páginas/pestañas en mass/mc.
+- Más de cuatro pestañas con presupuesto de memoria.
+- Manejo de `file://`, `data:` y `s2m://` ampliado.
+- Restaurar pestañas al reiniciar.
 
 ### Motor
 
 - CSS de autor: `<style>`, selectores de clase/id y `@media`.
 - Tablas con `colspan`/`rowspan` y anchos por columna.
-- Más entidades y juegos de caracteres (GBK, UTF-8 completo).
-- Fuente de página 8x16 con más cobertura o atlas CJK opcional.
-- Imágenes: JPEG progresivo, GIF animado (primer frame), límites por
-  presupuesto.
+- UTF-8 completo, más emoji y atlas CJK opcional.
+- Imágenes: JPEG progresivo, GIF animado (primer frame), presupuesto.
+- Más familias tipográficas y tamaños.
 
 ### JS
 
-- Solo por proxy/display list en la consola.
+- Sólo por proxy/display list en la consola.
 - Opcional: JerryScript en sandbox para scripts de mejora, con heap de
   1 MB y OOM que mata el script, no la app.
 

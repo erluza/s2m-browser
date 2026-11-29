@@ -261,12 +261,12 @@ void s2m_ui_options_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
 
     if (tab == S2M_OPT_SETTINGS) {
         static const char *labels[] = {
-            "Load images", "Dark page", "Show scrollbar",
+            "Load images", "Dark page", "Show scrollbar", "Aspect",
             "Network on boot", "Start page", "Home URL", "Proxy",
             "Clear history", "Reset settings"
         };
         int y0 = page_y + 70;
-        for (i = 0; i < 9; ++i) {
+        for (i = 0; i < 10; ++i) {
             int y = y0 + i * 31;
             int sel = (row == i);
             if (sel)
@@ -278,26 +278,29 @@ void s2m_ui_options_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
                                          p->settings.dark, &t);
             else if (i == 2) draw_toggle(fb, w, h, w - 76, y - 2,
                                          p->settings.scrollbar, &t);
-            else if (i == 3) draw_toggle(fb, w, h, w - 76, y - 2,
+            else if (i == 3)
+                s2m_ui_text(fb, w, h, w - 110, y,
+                            p->settings.aspect ? "16:9" : "4:3", t.dim, 0, 100);
+            else if (i == 4) draw_toggle(fb, w, h, w - 76, y - 2,
                                          p->settings.network_on_boot, &t);
-            else if (i == 4)
+            else if (i == 5)
                 s2m_ui_text(fb, w, h, w - 150, y,
                             start_mode_name(p->settings.start_mode), t.dim, 0, 140);
-            else if (i == 5 || i == 6) {
-                S2M_TextInput *f = i == 5 ? home : proxy;
+            else if (i == 6 || i == 7) {
+                S2M_TextInput *f = i == 6 ? home : proxy;
                 int fx = 220, fw = w - 300;
-                int active = (field_kind == (i == 5 ? 1 : 2));
+                int active = (field_kind == (i == 6 ? 1 : 2));
                 round_rect(fb, w, h, fx, y - 3, fw, 24, 5,
                            active ? t.blue : t.border);
                 round_rect(fb, w, h, fx + 1, y - 2, fw - 2, 22, 4, t.panel);
                 if (f != NULL)
                     s2m_text_draw(fb, w, h, f, fx + 6, y - 1, fw - 12,
                                   t.text, t.blue, t.text,
-                                  i == 5 ? "http://..." : "host:port");
-            } else if (i == 7 || i == 8) {
+                                  i == 6 ? "http://..." : "host:port");
+            } else if (i == 8 || i == 9) {
                 round_rect(fb, w, h, w - 150, y - 3, 134, 24, 6, t.panel);
                 s2m_ui_text(fb, w, h, w - 142, y,
-                            i == 7 ? "Clear now" : "Reset", t.text, 0, 120);
+                            i == 8 ? "Clear now" : "Reset", t.text, 0, 120);
             }
             hit_add(hits, S2M_HIT_OPT_ROW, i, 8, y - 3, w - 16, 29);
         }
@@ -391,6 +394,96 @@ void s2m_ui_cursor(uint32_t *fb, int w, int h, int x, int y)
                         fb[py * w + px] = 0xFF000000u;
                 }
             }
+        }
+    }
+}
+
+
+static const char *kVkRows[4] = {
+    "1234567890?",
+    "qwertyuiop@",
+    "asdfghjkl_=",
+    "zxcvbnm/.-:"
+};
+
+const char *s2m_vk_rows(int row)
+{
+    if (row < 0 || row > 3)
+        return "";
+    return kVkRows[row];
+}
+
+int s2m_vk_cols(void)
+{
+    return 11;
+}
+
+void s2m_ui_vk_draw(uint32_t *fb, int w, int h, int row, int col, int shift,
+                    int dark, S2M_TextInput *field, S2M_UiHits *hits)
+{
+    Theme t = theme_for(dark);
+    int kw = 48, kh = 28, gap = 4;
+    int panel_w = 11 * kw + 10 * gap + 24;
+    int panel_h = 4 * (kh + gap) + 72;
+    int px = (w - panel_w) / 2;
+    int py = h - panel_h - 8;
+    int x0 = px + 12;
+    int y0 = py + 38;
+    int r, c;
+    s2m_ui_hits_clear(hits);
+    round_rect(fb, w, h, px, py, panel_w, panel_h, 10, t.border);
+    round_rect(fb, w, h, px + 1, py + 1, panel_w - 2, panel_h - 2, 9, t.panel);
+    if (field != NULL) {
+        round_rect(fb, w, h, px + 12, py + 6, panel_w - 24, 24, 5, t.bg);
+        s2m_text_draw(fb, w, h, field, px + 18, py + 9, panel_w - 36,
+                      t.text, t.blue, t.text, "Type here");
+    }
+    for (r = 0; r < 4; ++r) {
+        for (c = 0; c < 11; ++c) {
+            int x = x0 + c * (kw + gap);
+            int y = y0 + r * (kh + gap);
+            int sel = (r == row && c == col);
+            char ch = kVkRows[r][c];
+            char label[2];
+            label[0] = ch;
+            label[1] = 0;
+            if (shift && ch >= 'a' && ch <= 'z')
+                label[0] = (char)(ch - 'a' + 'A');
+            round_rect(fb, w, h, x, y, kw, kh, 5, sel ? t.blue : t.bg);
+            if (!sel)
+                round_rect(fb, w, h, x + 1, y + 1, kw - 2, kh - 2, 4, t.bg);
+            {
+                int tw = s2m_ui_text_width(label, 0);
+                s2m_ui_text(fb, w, h, x + (kw - tw) / 2, y + 6, label,
+                            sel ? 0xFF101010u : t.text, 0, kw);
+            }
+            hit_add(hits, S2M_HIT_VK_KEY, r * 11 + c, x, y, kw, kh);
+        }
+    }
+    {
+        int aw[5] = {82, 196, 62, 74, 44};
+        int labels = 5;
+        int total = 0, i, x;
+        for (i = 0; i < labels; ++i) total += aw[i] + gap;
+        total -= gap;
+        x = (w - total) / 2;
+        for (i = 0; i < labels; ++i) {
+            int y = y0 + 4 * (kh + gap) + 2;
+            const char *txt = i == 0 ? "Shift" : i == 1 ? "Space" :
+                              i == 2 ? "Del" : i == 3 ? "Enter" : "X";
+            int sel = 0;
+            round_rect(fb, w, h, x, y, aw[i], kh, 5,
+                       i == 0 && shift ? t.blue : t.bg);
+            if (!(i == 0 && shift))
+                round_rect(fb, w, h, x + 1, y + 1, aw[i] - 2, kh - 2, 4, t.bg);
+            {
+                int tw = s2m_ui_text_width(txt, 0);
+                s2m_ui_text(fb, w, h, x + (aw[i] - tw) / 2, y + 6, txt,
+                            i == 0 && shift ? 0xFF101010u : t.text, 0, aw[i]);
+            }
+            hit_add(hits, S2M_HIT_VK_KEY, S2M_VK_SHIFT + i, x, y, aw[i], kh);
+            (void)sel;
+            x += aw[i] + gap;
         }
     }
 }

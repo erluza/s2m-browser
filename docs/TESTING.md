@@ -1,0 +1,121 @@
+# Pruebas
+
+## Host
+
+```sh
+cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Release
+cmake --build build/host -j
+./build/host/s2m-tests
+```
+
+Previews deterministas:
+
+```sh
+./build/host/s2m-host --ui start --ppm /tmp/start.ppm
+./build/host/s2m-host --ui options --ppm /tmp/options.ppm
+./build/host/s2m-host --chrome --ppm /tmp/page.ppm corpus/index.html
+```
+
+## PS2
+
+```sh
+export PS2DEV=$HOME/ps2dev
+export PS2SDK=$PS2DEV/ps2sdk
+export GSKIT=$PS2DEV/gsKit
+export PATH=$PS2DEV/ee/bin:$PS2DEV/bin:$PATH
+make -f Makefile.ps2 -j
+```
+
+PCSX2 con `EthApi = Sockets`, `[USB1] Type = hidkbd` para teclado USB
+y `[USB2] Type = hidmouse` para mouse. Para probar sólo con pad, USB1/USB2
+en `None` y mapear `[Pad1]` a teclas.
+
+### Capturas
+
+F8 guarda un PNG nativo del GS en la carpeta de capturas de PCSX2. Si F8
+no responde, el **menú de PCSX2** está abierto (Escape lo abre); hacer clic
+en "Reanudar juego". No usar Escape para cerrar VK/opciones durante las
+pruebas: cerrar con Círculo o con el botón de la UI.
+
+### Entrada sintética
+
+PCSX2 no ve un `KeyPress`/`KeyRelease` instantáneo. Para el pad, mantener
+la tecla 0.8-1.0 s y esperar otro segundo entre pulsaciones; con menos,
+varias pulsaciones se funden en una. Para el teclado USB, 0.1-0.2 s
+alcanza. Ejemplo XTest:
+
+```python
+xtest.fake_input(d, X.KeyPress, code); d.sync(); time.sleep(0.9)
+xtest.fake_input(d, X.KeyRelease, code); d.sync(); time.sleep(1.0)
+```
+
+## Casos
+
+### 1. VK sólo con pad
+
+1. USB1/USB2 = None; Pad1 Down = `Keyboard/K`, Cross = `Keyboard/Z`.
+2. Arrancar, clic en la ventana, L2 para enfocar la omnibox.
+3. Mover con el D-pad hasta cada letra de `example.com`; Cruz para
+   escribir.
+4. Triángulo (o la tecla Enter del VK) para enviar.
+5. Verificar que la página Example Domain carga.
+
+Resultado: `example.com` escrito y cargado; ver `docs/screenshot-vk.png`.
+
+### 2. VK en campos de opciones
+
+1. Ctrl+O, bajar a Home URL, Cruz.
+2. Verificar la barra de vista previa con `http://info.cern.ch/`.
+3. Escribir con teclado USB o pad; Enter guarda.
+4. Repetir en Proxy.
+
+Resultado: el VK se abre en ambos campos y el texto se ve en la barra de
+vista previa.
+
+### 3. Pestañas
+
+1. Ctrl+T: aparece una segunda pestaña.
+2. Ctrl+L, escribir `example.com`, Enter.
+3. Verificar dos títulos: "New Tab" y "Example Domai...".
+4. Ctrl+W: vuelve a la primera pestaña con su estado.
+
+Resultado: `docs/screenshot-tabs.png`.
+
+### 4. Cookies y redirects
+
+1. Ctrl+L, escribir `http://httpbin.org/cookies/set?s2m=on`, Enter.
+2. Esperar el 302 a `/cookies`.
+3. Verificar `{ "cookies": { "s2m": "on" } }`.
+
+Resultado: `docs/screenshot-cookies.png`.
+
+### 5. Aspecto
+
+1. Ctrl+O, Aspect, Cruz: pasa a 4:3.
+2. Verificar barras negras de 40 px y layout de 640.
+3. Cruz de nuevo: vuelve a 16:9.
+
+Resultado: `docs/screenshot-43.png`.
+
+### 6. Emoji
+
+1. Ctrl+L, `s2m://index`, Enter.
+2. Verificar el título del tab con 🎮, el H1 y la línea de emoji.
+
+Resultado: `docs/screenshot-emoji.png`.
+
+### 7. Proxy JS
+
+```sh
+python3 proxy/s2m_proxy.py --selftest
+```
+
+Resultado esperado: `selftest OK: Chromium executed JS`.
+
+## Limitaciones de la prueba
+
+- La NAT de PCSX2 no siempre alcanza la LAN del host; un servidor local en
+  `192.168.x.x` puede no ser visible desde el juego.
+- El mouse USB no se validó con hardware físico.
+- La persistencia en `mass:`/`mc0:` no se validó con hardware físico; en
+  PCSX2 se usa `host:`.

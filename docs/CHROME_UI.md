@@ -1,28 +1,37 @@
-# Chrome UI
+# Chrome UI, pestañas, teclado virtual y aspecto
 
-La barra superior imita el chrome oscuro de Chrome, adaptada a 640x448 y a
-una sola pestaña. La referencia usada fue una captura de Chrome en modo
-oscuro con la página de nueva pestaña.
+La barra superior imita el chrome oscuro de Chrome. El layout base es
+720x480 (16:9); en 4:3 se usa un viewport de 640 px centrado. La
+referencia visual fue Chrome en modo oscuro.
 
 ## Geometría
 
+### 16:9 (720x480)
+
 | Elemento | Rect |
 |---|---|
-| Franja de pestañas | 0, 0, 640, 28 |
-| Pestaña activa | 8, 6, 220, 22 (radio 8) |
-| Favicon | 14, 9 (16x16) |
-| Título de pestaña | 36, 9, máx. 156 px |
-| Cerrar pestaña | 202, 9 |
-| Nueva pestaña (+) | 236, 9 |
-| Barra de herramientas | 0, 28, 640, 40 |
+| Franja de pestañas | 0, 0, 720, 28 |
+| Pestaña | x = 8 + i*148, 6, 144, 22 (radio 8) |
+| Favicon | x+6, 9 (16x16) |
+| Título de pestaña | x+26, 9, máx. 96 px |
+| Cerrar pestaña | x+126, 9 |
+| Nueva pestaña (+) | 8 + n*148, 9 |
+| Barra de herramientas | 0, 28, 720, 40 |
 | Atrás / adelante / recargar | 12 / 40 / 68, y=40 |
-| Omnibox | 96, 34, 496, 28 (radio 14) |
+| Omnibox | 96, 34, w-144, 28 (radio 14) |
 | Icono de búsqueda/candado | 108, 42 |
-| Texto de URL | 130, 40, máx. 410 px |
-| Estrella | 556, 42 |
-| Menú | 600, 42 |
-| Página | 0, 68, 640, 380 |
-| Burbuja de enlace | x=8, y=alto-30, alto 22 |
+| Texto de URL | 130, 40, máx. w-240 |
+| Estrella | w-84, 42 |
+| Menú | w-40, 42 |
+| Página | 0, 68, w, h-68 |
+
+### 4:3 (640x480 dentro de 720x480)
+
+- `g_content_w = 640`, `g_off_x = 40`.
+- Todo el chrome, la página y el VK se dibujan a 640 de ancho.
+- Las columnas 0..39 y 680..719 del framebuffer quedan negras.
+- El mouse resta `g_off_x` antes de hacer hit testing.
+- El scrollbar y los campos usan `w = 640`; no se estiran.
 
 ## Colores
 
@@ -54,19 +63,37 @@ Font Awesome Free 6.x (CC BY 4.0). Se dibujan con `s2m_draw_icon`.
 - `home`, `grip`, `image`, `info`, `warning`, `chevron_left/right`,
   `bookmark`, `shield`
 
-## Tipografía UI
+## Tipografía
 
-`assets/ui_font.h` contiene una fuente proporcional de 13 px generada desde
-Noto Sans Regular y Bold, con ASCII y Latin-1. Se dibuja con `s2m_ui_text`,
-que avanza por ancho de glifo y recorta con puntos suspensivos.
+- **UI:** `assets/ui_font.h`, Noto Sans 13 px proporcional, 191 glifos
+  Latin-1, 4 bits de alpha, regular y bold. `s2m_ui_text` avanza por
+  ancho de glifo, recorta con puntos suspensivos y entiende tokens de
+  emoji.
+- **Página:** `assets/font8x16.h`, Noto Sans Mono 13 px en celdas 8x16,
+  256 glifos Latin-1, 4 bits de alpha, regular y bold. El layout usa 8 px
+  por carácter y 16 px de alto.
+- **Emoji:** `assets/emoji16.h`, Noto Color Emoji 16x16, 76 code points.
+  El texto guarda `0x1F <índice+1>`; render, layout y chrome lo tratan como
+  un glifo de 16x16.
+- Las fuentes se regeneran con `tools/gen_fonts.py` y
+  `tools/gen_emoji.py` (ver `docs/FONTS.md`).
 
-La página sigue usando la fuente monoespaciada 8x16.
+## Pestañas
 
-## Estados
+- Hasta cuatro pestañas. Cada `S2M_TabState` guarda URL, título, fuente,
+  scroll, enlace seleccionado, historial y buffer HTML.
+- Nueva: `+`, Ctrl+T; cierre: X de la pestaña, Ctrl+W; cambio: clic,
+  Ctrl+Tab, Ctrl+Shift+Tab, L3/R3.
+- La pestaña activa tiene fondo `#35363A`; las inactivas no tienen fondo.
+- El título se recorta a 96 px; si está vacío se muestra "New Tab".
+- El favicon es un globo; el cierre es una X a la derecha.
+- Al cerrar la última pestaña se vuelve al index, sin salir de la app.
+
+## Estados del chrome
 
 - `can_back` / `can_forward`: habilitan o atenúan las flechas.
-- `loading`: pinta la recarga en azul (reservado; las páginas embebidas son
-  instantáneas).
+- `loading`: pinta la recarga en azul (reservado; las páginas embebidas
+  son instantáneas).
 - `starred`: alterna estrella sólida amarilla / contorno.
 - `link_url`: muestra la burbuja inferior izquierda, como Chrome al pasar
   el mouse por un enlace.
@@ -80,14 +107,44 @@ Cuando la omnibox tiene foco:
   Home/End, Backspace/Delete);
 - Enter o Cruz envía; Escape cancela;
 - clic dentro del campo mueve el cursor;
-- clic en la página o en otro control quita el foco.
+- clic en la página o en otro control quita el foco;
+- **siempre abre el teclado virtual**; con teclado USB se puede seguir
+  escribiendo y el VK se puede cerrar con Escape o Select.
 
 El foco se toma con clic, **L2** o **Ctrl+L**. Al enviar:
 
 - `dominio.tld` se normaliza a `http://dominio.tld`;
+- `dominio.tld:puerto` se normaliza a `http://dominio.tld:puerto`;
 - `http://` navega;
 - `https://` informa que necesita proxy;
 - esquemas desconocidos se rechazan.
+
+## Teclado virtual
+
+Panel de 592x200 en la parte inferior (a 720 de ancho; a 640 se centra):
+
+- barra de vista previa del campo activo en la parte superior, con caret;
+- 4 filas x 11 columnas: números, QWERTY, ASDF, ZXCV;
+- fila de acciones: Shift, Space, Del, Enter, Close;
+- la tecla seleccionada se pinta azul;
+- Shift alterna mayúsculas/minúsculas y se refleja en el panel.
+
+Controles:
+
+| Entrada | Acción |
+|---|---|
+| D-pad | mover fila/columna |
+| Cruz | escribir la tecla |
+| Cuadrado | backspace |
+| Triángulo | Enter (envía URL / guarda campo) |
+| Círculo | cerrar |
+| L1 | Shift |
+| R1 | espacio |
+| Select | abrir/cerrar |
+| Start | cerrar |
+
+Se abre al enfocar omnibox, Home URL o Proxy. El campo activo se ve en la
+barra de vista previa aunque el panel tape la fila original.
 
 ## Index y opciones
 
@@ -98,6 +155,8 @@ El foco se toma con clic, **L2** o **Ctrl+L**. Al enviar:
 - Settings expone toggles y campos editables; Bookmarks permite agregar,
   abrir y borrar; History abre y limpia; About muestra red, storage y
   conteos reales.
+- La fila **Aspect** alterna 16:9 / 4:3 en caliente y persiste en
+  `settings.ini`.
 
 ## Previsualizar sin PS2
 
@@ -113,8 +172,8 @@ foco. El PPM se convierte con `ffmpeg -i chrome.ppm chrome.png`.
 
 ## Diferencias deliberadas con Chrome
 
-- Una sola pestaña y sin barra de título de sistema.
-- Sin edición de omnibox todavía; muestra la URL actual.
-- Sin animaciones ni sombras; píxeles planos para 640x448 y GS.
-- El cierre de pestaña y el `+` son decorativos por ahora.
+- Cuatro pestañas, sin barra de título de sistema.
+- Sin animaciones ni sombras; píxeles planos para GS.
+- Sin edición de marcadores más allá de agregar/borrar.
 - El fondo de página es oscuro por defecto para integrarse con el chrome.
+- El switch 4:3 es de viewport, no de modo de video.

@@ -24,6 +24,7 @@ void s2m_settings_defaults(S2M_Settings *s)
     s->dark = 1;
     s->scrollbar = 1;
     s->network_on_boot = 1;
+    s->aspect = 1;
     s->start_mode = 0;
     snprintf(s->home, sizeof(s->home), "http://info.cern.ch/");
 }
@@ -55,7 +56,7 @@ void s2m_profile_init(S2M_Profile *p)
 static const char *const kBases[] = {"s2m-data/", NULL};
 #else
 static const char *const kBases[] = {
-    "mass:/S2M/", "mc0:/S2M/", "host:", NULL
+    "host:", "mc0:/S2M/", "mass:/S2M/", NULL
 };
 #endif
 
@@ -113,6 +114,8 @@ static void parse_settings(S2M_Settings *s, const char *buf)
                     s->scrollbar = atoi(val) != 0;
                 else if (strcmp(key, "network") == 0)
                     s->network_on_boot = atoi(val) != 0;
+                else if (strcmp(key, "aspect") == 0)
+                    s->aspect = atoi(val) != 0;
                 else if (strcmp(key, "start_mode") == 0)
                     s->start_mode = atoi(val);
                 else if (strcmp(key, "home") == 0)
@@ -236,6 +239,7 @@ static int write_settings(const char *base, const S2M_Profile *p)
     fprintf(f, "dark=%d\n", p->settings.dark ? 1 : 0);
     fprintf(f, "scrollbar=%d\n", p->settings.scrollbar ? 1 : 0);
     fprintf(f, "network=%d\n", p->settings.network_on_boot ? 1 : 0);
+    fprintf(f, "aspect=%d\n", p->settings.aspect ? 1 : 0);
     fprintf(f, "start_mode=%d\n", p->settings.start_mode);
     fprintf(f, "home=%s\n", p->settings.home);
     fprintf(f, "proxy=%s\n", p->settings.proxy);

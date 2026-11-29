@@ -18,6 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <ctype.h>
 #include <unistd.h>
 
 #undef lwip_fcntl
@@ -31,6 +32,143 @@ extern int lwip_fcntl(int fd, int cmd, int val);
 static int g_inited;
 static int g_online;
 static char g_proxy[160];
+
+typedef struct {
+    char domain[96];
+    char path[96];
+    char name[64];
+    char value[256];
+} S2M_Cookie;
+
+static S2M_Cookie g_cookies[64];
+static int g_ncookies;
+
+static char *trim_dup(char *s)
+{
+    char *e;
+    while (*s && isspace((unsigned char)*s))
+        s++;
+    e = s + strlen(s);
+    while (e > s && isspace((unsigned char)e[-1]))
+        *--e = 0;
+    return s;
+}
+
+static int host_matches(const char *host, const char *domain)
+{
+    size_t hl = strlen(host), dl = strlen(domain);
+    if (dl == 0 || hl < dl)
+        return 0;
+    if (strcasecmp(host + (hl - dl), domain) != 0)
+        return 0;
+    return hl == dl || host[hl - dl - 1] == '.';
+}
+
+static void cookie_add(const char *host, const char *header, int hlen)
+{
+    char line[512];
+    char *semi;
+    char *eq;
+    char *name;
+    char *value;
+    char domain[96];
+    char path[96];
+    int i, max_age = -1;
+    domain[0] = 0;
+    path[0] = 0;
+    if (hlen <= 0 || hlen >= (int)sizeof(line))
+        return;
+    memcpy(line, header, (size_t)hlen);
+    line[hlen] = 0;
+    while (hlen > 0 && (line[hlen - 1] == '\r' || line[hlen - 1] == '\n'))
+        line[--hlen] = 0;
+    semi = strchr(line, ';');
+    if (semi != NULL) {
+        char *opt = semi + 1;
+        *semi = 0;
+        while (*opt) {
+            char *next = strchr(opt, ';');
+            char *v;
+            if (next != NULL)
+                *next = 0;
+            v = trim_dup(opt);
+            if (strncasecmp(v, "Domain=", 7) == 0) {
+                snprintf(domain, sizeof(domain), "%s", v + 7);
+                if (domain[0] == '.')
+                    memmove(domain, domain + 1, strlen(domain));
+            } else if (strncasecmp(v, "Path=", 5) == 0) {
+                snprintf(path, sizeof(path), "%s", v + 5);
+            } else if (strncasecmp(v, "Max-Age=", 8) == 0) {
+                max_age = atoi(v + 8);
+            }
+            if (next == NULL)
+                break;
+            opt = next + 1;
+        }
+    }
+    eq = strchr(line, '=');
+    if (eq == NULL)
+        return;
+    *eq = 0;
+    name = trim_dup(line);
+    value = trim_dup(eq + 1);
+    if (*name == 0)
+        return;
+    if (domain[0] == 0)
+        snprintf(domain, sizeof(domain), "%s", host);
+    if (path[0] == 0)
+        strcpy(path, "/");
+    if (!host_matches(host, domain))
+        return;
+    for (i = 0; i < g_ncookies; ++i) {
+        if (strcasecmp(g_cookies[i].domain, domain) == 0 &&
+            strcmp(g_cookies[i].path, path) == 0 &&
+            strcmp(g_cookies[i].name, name) == 0)
+            break;
+    }
+    if (max_age == 0) {
+        if (i < g_ncookies) {
+            memmove(&g_cookies[i], &g_cookies[i + 1],
+                    (size_t)(g_ncookies - i - 1) * sizeof(g_cookies[0]));
+            g_ncookies--;
+        }
+        return;
+    }
+    if (i == g_ncookies) {
+        if (g_ncookies >= (int)(sizeof(g_cookies) / sizeof(g_cookies[0])))
+            i = 0;
+        else
+            g_ncookies++;
+    }
+    snprintf(g_cookies[i].domain, sizeof(g_cookies[i].domain), "%s", domain);
+    snprintf(g_cookies[i].path, sizeof(g_cookies[i].path), "%s", path);
+    snprintf(g_cookies[i].name, sizeof(g_cookies[i].name), "%s", name);
+    snprintf(g_cookies[i].value, sizeof(g_cookies[i].value), "%s", value);
+}
+
+static void cookie_header(const char *host, const char *path, char *out, int cap)
+{
+    int i, used = 0;
+    out[0] = 0;
+    for (i = 0; i < g_ncookies && used < cap - 1; ++i) {
+        size_t pl = strlen(g_cookies[i].path);
+        int n;
+        if (!host_matches(host, g_cookies[i].domain))
+            continue;
+        if (pl > 0 && strncmp(path, g_cookies[i].path, pl) != 0)
+            continue;
+        n = snprintf(out + used, (size_t)(cap - used), "%s%s=%s",
+                     used ? "; " : "", g_cookies[i].name, g_cookies[i].value);
+        if (n <= 0)
+            break;
+        used += n;
+    }
+}
+
+void s2m_ps2_net_clear_cookies(void)
+{
+    g_ncookies = 0;
+}
 
 static void seterr(char *err, int cap, const char *fmt, ...)
 {
@@ -311,14 +449,15 @@ static int parse_ipv4(const char *s, unsigned int *out)
 }
 
 static int http_once(const char *url, unsigned char **body, int *len,
-                     char *final_url, int final_cap, char *err, int errcap)
+                     char *final_url, int final_cap, char *location,
+                     int location_cap, char *err, int errcap)
 {
     NetUrl u;
     struct sockaddr_in addr;
     struct hostent *he;
     unsigned long ip;
     int fd;
-    char req[1024];
+    char req[4096];
     int reqlen;
     char *buf;
     int cap = 16384, total = 0;
@@ -328,6 +467,9 @@ static int http_once(const char *url, unsigned char **body, int *len,
     int chunked = 0;
     char *p;
     const char *he_end;
+    char cookie[2048];
+    if (location != NULL && location_cap > 0)
+        location[0] = 0;
 
     if (parse_url(url, &u, err, errcap) != 0)
         return -1;
@@ -347,11 +489,13 @@ static int http_once(const char *url, unsigned char **body, int *len,
                 connect_host[n] = 0;
                 snprintf(connect_port, sizeof(connect_port), "%s", colon + 1);
             } else {
-                snprintf(connect_host, sizeof(connect_host), "%s", g_proxy);
+                snprintf(connect_host, sizeof(connect_host), "%.*s",
+                         (int)sizeof(connect_host) - 1, g_proxy);
                 strcpy(connect_port, "8080");
             }
         } else {
-            snprintf(connect_host, sizeof(connect_host), "%s", u.host);
+            snprintf(connect_host, sizeof(connect_host), "%.*s",
+                     (int)sizeof(connect_host) - 1, u.host);
             snprintf(connect_port, sizeof(connect_port), "%s", u.port);
         }
         addr.sin_port = htons((unsigned short)atoi(connect_port));
@@ -415,13 +559,17 @@ static int http_once(const char *url, unsigned char **body, int *len,
         }
     }
 
+    cookie_header(u.host, u.path, cookie, (int)sizeof(cookie));
     reqlen = snprintf(req, sizeof(req),
                       "GET %s%s%s HTTP/1.1\r\nHost: %s\r\n"
                       "User-Agent: S2M/%s\r\nAccept: */*\r\n"
-                      "Accept-Encoding: identity\r\nConnection: close\r\n\r\n",
+                      "Accept-Encoding: identity\r\nConnection: close\r\n"
+                      "%s%s%s\r\n",
                       g_proxy[0] != 0 ? "http://" : "",
                       g_proxy[0] != 0 ? u.host : "",
-                      u.path, u.host, S2M_VERSION);
+                      u.path, u.host, S2M_VERSION,
+                      cookie[0] ? "Cookie: " : "", cookie,
+                      cookie[0] ? "\r\n" : "");
     if (send_all(fd, req, reqlen) != 0) {
         close(fd);
         seterr(err, errcap, "send failed");
@@ -478,11 +626,27 @@ static int http_once(const char *url, unsigned char **body, int *len,
                 p = strstr(buf, "\r\n");
                 while (p != NULL) {
                     p += 2;
+                    if (p[0] == '\r' && p[1] == '\n')
+                        break;
                     if (strncasecmp(p, "Content-Length:", 15) == 0)
                         content_length = atoi(p + 15);
                     else if (strncasecmp(p, "Transfer-Encoding:", 18) == 0 &&
                              ci_find(p, "chunked") != NULL)
                         chunked = 1;
+                    else if (strncasecmp(p, "Location:", 9) == 0 &&
+                             location != NULL && location_cap > 0) {
+                        char *e = strstr(p, "\r\n");
+                        char *v = p + 9;
+                        int n = e != NULL ? (int)(e - v) : (int)strlen(v);
+                        while (n > 0 && isspace((unsigned char)*v)) { v++; n--; }
+                        while (n > 0 && isspace((unsigned char)v[n - 1])) n--;
+                        snprintf(location, (size_t)location_cap, "%.*s",
+                                 n > 0 ? n : 0, v);
+                    } else if (strncasecmp(p, "Set-Cookie:", 11) == 0) {
+                        char *e = strstr(p, "\r\n");
+                        int n = e != NULL ? (int)(e - p - 11) : (int)strlen(p + 11);
+                        cookie_add(u.host, p + 11, n);
+                    }
                     p = strstr(p, "\r\n");
                 }
                 buf[header_end] = saved;
@@ -548,14 +712,35 @@ int s2m_ps2_http_get(const char *url, unsigned char **body, int *len,
     *len = 0;
     snprintf(current, sizeof(current), "%s", url);
     for (;;) {
+        char location[1024];
+        char next[1024];
         int status = http_once(current, body, len, final_url, final_cap,
-                               err, errcap);
+                               location, (int)sizeof(location), err, errcap);
         if (status < 0)
             return -1;
         if (status == 301 || status == 302 || status == 303 ||
             status == 307 || status == 308) {
-            /* http_once does not expose Location; keep the page on 3xx. */
-            return status;
+            if (location[0] == 0)
+                return status;
+            if (++redirects > 5) {
+                free(*body);
+                *body = NULL;
+                *len = 0;
+                seterr(err, errcap, "too many redirects");
+                return -1;
+            }
+            if (s2m_url_join(current, location, next, (int)sizeof(next)) != 0) {
+                free(*body);
+                *body = NULL;
+                *len = 0;
+                seterr(err, errcap, "bad redirect URL");
+                return -1;
+            }
+            free(*body);
+            *body = NULL;
+            *len = 0;
+            snprintf(current, sizeof(current), "%s", next);
+            continue;
         }
         return status;
     }

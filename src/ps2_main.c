@@ -21,15 +21,19 @@
 #include "ui.h"
 #include "ps2_input.h"
 
-#define SCR_W 640
-#define SCR_H 448
-#define PAGE_H (SCR_H - S2M_CHROME_H)
+#define GS_W 720
+#define GS_H 480
+#define PAGE_H (GS_H - S2M_CHROME_H)
 
 enum { VIEW_START = 0, VIEW_BROWSER = 1, VIEW_OPTIONS = 2 };
 enum { SRC_NONE = 0, SRC_INDEX, SRC_ARTICLE, SRC_REMOTE };
 
-static uint32_t g_fb[SCR_W * SCR_H] __attribute__((aligned(64)));
-static uint32_t g_page[SCR_W * PAGE_H];
+static uint32_t g_fb[GS_W * GS_H] __attribute__((aligned(64)));
+static uint32_t g_scene[GS_W * GS_H] __attribute__((aligned(64)));
+static uint32_t g_page[GS_W * PAGE_H];
+static int g_content_w = GS_W;
+static int g_content_h = GS_H;
+static int g_off_x;
 static unsigned char g_arena_mem[6u * 1024u * 1024u] __attribute__((aligned(64)));
 static unsigned char g_pad_buf[256] __attribute__((aligned(64)));
 static S2M_Arena g_arena;
@@ -51,6 +55,10 @@ static int g_opt_row;
 static int g_opt_scroll;
 static int g_start_sel;
 static S2M_UiHits g_hits;
+static S2M_UiHits g_vk_hits;
+static int g_vk_visible;
+static int g_vk_row, g_vk_col, g_vk_shift;
+static S2M_TextInput *g_vk_target;
 
 static int g_view;
 static int g_src;
@@ -70,6 +78,25 @@ static int g_remote_len;
 static char g_nav[32][512];
 static int g_nav_n;
 static int g_nav_pos;
+
+#define S2M_MAX_TABS 4
+
+typedef struct S2M_TabState {
+    char url[512];
+    char title[160];
+    int src;
+    int scroll;
+    int selected;
+    unsigned char *html;
+    int html_len;
+    char nav[32][512];
+    int nav_n;
+    int nav_pos;
+} S2M_TabState;
+
+static S2M_TabState g_tabs[S2M_MAX_TABS];
+static int g_ntabs = 1;
+static int g_tab;
 
 static S2M_Arena g_logo_arena;
 static unsigned char g_logo_mem[64 * 1024] __attribute__((aligned(64)));
@@ -202,6 +229,11 @@ static void set_status(const char *text)
 }
 
 static void present(void);
+static void submit_url(void);
+static void options_save_field(void);
+static void unfocus_url(void);
+static void clamp_scroll(void);
+static void release_remote(void);
 
 static int prepare_html(const unsigned char *data, int len, const char *url,
                         int src)
@@ -215,7 +247,7 @@ static int prepare_html(const unsigned char *data, int len, const char *url,
     }
     if (g_profile.settings.images)
         s2m_load_images(&g_doc, url, ps2_image_loader, NULL);
-    s2m_layout(&g_doc, &g_layout, SCR_W);
+    s2m_layout(&g_doc, &g_layout, g_content_w);
     g_src = src;
     g_scroll = 0;
     g_selected = 0;
@@ -235,11 +267,7 @@ static int load_embedded(int index, int remember)
     (void)remember;
     if (index < 0 || index >= 2)
         return -1;
-    if (g_remote_html != NULL) {
-        free(g_remote_html);
-        g_remote_html = NULL;
-        g_remote_len = 0;
-    }
+    release_remote();
     return prepare_html(g_pages[index].data, g_pages[index].len,
                         g_pages[index].url,
                         index == 0 ? SRC_INDEX : SRC_ARTICLE);
@@ -261,8 +289,20 @@ static void nav_push(const char *url)
     g_nav_n++;
 }
 
+static void release_remote(void)
+{
+    if (g_tab >= 0 && g_tab < S2M_MAX_TABS) {
+        g_tabs[g_tab].html = NULL;
+        g_tabs[g_tab].html_len = 0;
+    }
+    free(g_remote_html);
+    g_remote_html = NULL;
+    g_remote_len = 0;
+}
+
 static void set_start_page(void)
 {
+    release_remote();
     g_view = VIEW_START;
     g_src = SRC_NONE;
     g_scroll = 0;
@@ -271,6 +311,110 @@ static void set_start_page(void)
     snprintf(g_url, sizeof(g_url), "s2m://start");
     snprintf(g_title, sizeof(g_title), "New Tab");
     g_dirty = 1;
+}
+
+static void tab_save(void)
+{
+    S2M_TabState *t;
+    if (g_tab < 0 || g_tab >= S2M_MAX_TABS)
+        return;
+    t = &g_tabs[g_tab];
+    snprintf(t->url, sizeof(t->url), "%s", g_url);
+    snprintf(t->title, sizeof(t->title), "%s", g_title);
+    t->src = g_src;
+    t->scroll = g_scroll;
+    t->selected = g_selected;
+    t->html = g_remote_html;
+    t->html_len = g_remote_len;
+    memcpy(t->nav, g_nav, sizeof(g_nav));
+    t->nav_n = g_nav_n;
+    t->nav_pos = g_nav_pos;
+}
+
+static void tab_load(int index)
+{
+    S2M_TabState *t;
+    if (index < 0 || index >= g_ntabs)
+        return;
+    g_tab = index;
+    t = &g_tabs[index];
+    g_remote_html = t->html;
+    g_remote_len = t->html_len;
+    memcpy(g_nav, t->nav, sizeof(g_nav));
+    g_nav_n = t->nav_n;
+    g_nav_pos = t->nav_pos;
+    if (t->src == SRC_NONE) {
+        set_start_page();
+    } else if (t->src == SRC_INDEX || t->src == SRC_ARTICLE) {
+        prepare_html(g_pages[t->src == SRC_INDEX ? 0 : 1].data,
+                     g_pages[t->src == SRC_INDEX ? 0 : 1].len,
+                     g_pages[t->src == SRC_INDEX ? 0 : 1].url, t->src);
+    } else if (t->src == SRC_REMOTE && t->html != NULL) {
+        prepare_html(t->html, t->html_len, t->url, SRC_REMOTE);
+    } else {
+        set_start_page();
+    }
+    g_scroll = t->scroll;
+    g_selected = t->selected;
+    clamp_scroll();
+    g_dirty = 1;
+}
+
+static void tab_new(void)
+{
+    S2M_TabState *t;
+    tab_save();
+    if (g_ntabs >= S2M_MAX_TABS) {
+        set_status("Maximo de 4 pestañas");
+        return;
+    }
+    t = &g_tabs[g_ntabs];
+    memset(t, 0, sizeof(*t));
+    g_tab = g_ntabs++;
+    g_remote_html = NULL;
+    g_remote_len = 0;
+    set_start_page();
+    g_nav_n = 0;
+    g_nav_pos = 0;
+    nav_push("s2m://start");
+    tab_save();
+    g_dirty = 1;
+}
+
+static void tab_close(void)
+{
+    int closing = g_tab;
+    tab_save();
+    if (g_ntabs <= 1) {
+        release_remote();
+        g_nav_n = 0;
+        g_nav_pos = 0;
+        set_start_page();
+        nav_push("s2m://start");
+        tab_save();
+        return;
+    }
+    free(g_tabs[closing].html);
+    g_tabs[closing].html = NULL;
+    if (closing + 1 < g_ntabs)
+        memmove(&g_tabs[closing], &g_tabs[closing + 1],
+                (size_t)(g_ntabs - closing - 1) * sizeof(g_tabs[0]));
+    g_ntabs--;
+    if (closing < g_tab)
+        g_tab--;
+    g_remote_html = NULL;
+    g_remote_len = 0;
+    if (g_tab >= g_ntabs)
+        g_tab = g_ntabs - 1;
+    tab_load(g_tab);
+}
+
+static void tab_switch(int index)
+{
+    if (index < 0 || index >= g_ntabs || index == g_tab)
+        return;
+    tab_save();
+    tab_load(index);
 }
 
 static void save_profile(void)
@@ -318,6 +462,8 @@ static int load_remote(const char *url, int record)
     free(g_remote_html);
     g_remote_html = data;
     g_remote_len = len;
+    g_tabs[g_tab].html = data;
+    g_tabs[g_tab].html_len = len;
     if (prepare_html(data, len, final, SRC_REMOTE) != 0)
         return -1;
     if (record) {
@@ -367,6 +513,7 @@ static int navigate_url(const char *input, int record)
     if (strcasecmp(t, "s2m://start") == 0 || strcasecmp(t, "start") == 0) {
         set_start_page();
         if (record) nav_push(g_url);
+        tab_save();
         return 0;
     }
     if (strcasecmp(t, "s2m://index") == 0 || strcasecmp(t, "index") == 0) {
@@ -379,6 +526,7 @@ static int navigate_url(const char *input, int record)
                      sizeof(g_profile.settings.last_url), "%s", g_url);
             save_profile();
         }
+        tab_save();
         return 0;
     }
     if (strcasecmp(t, "s2m://article") == 0 || strcasecmp(t, "article") == 0) {
@@ -391,6 +539,7 @@ static int navigate_url(const char *input, int record)
                      sizeof(g_profile.settings.last_url), "%s", g_url);
             save_profile();
         }
+        tab_save();
         return 0;
     }
     if (strncasecmp(t, "https://", 8) == 0) {
@@ -400,9 +549,24 @@ static int navigate_url(const char *input, int record)
     if (strncasecmp(t, "http://", 7) == 0) {
         if (load_remote(t, record) != 0)
             return -1;
+        tab_save();
         return 0;
     }
     if (strchr(t, ':') != NULL) {
+        const char *colon = strchr(t, ':');
+        const char *p;
+        int port_ok = colon[1] != 0;
+        for (p = colon + 1; *p; ++p)
+            if (!isdigit((unsigned char)*p))
+                port_ok = 0;
+        if (port_ok && strchr(t, '.') != NULL) {
+            char full[1024];
+            snprintf(full, sizeof(full), "http://%s", t);
+            if (load_remote(full, record) != 0)
+                return -1;
+            tab_save();
+            return 0;
+        }
         set_status("Unsupported URL scheme");
         return -1;
     }
@@ -411,6 +575,7 @@ static int navigate_url(const char *input, int record)
         snprintf(full, sizeof(full), "http://%s", t);
         if (load_remote(full, record) != 0)
             return -1;
+        tab_save();
         return 0;
     }
     set_status("Not a URL");
@@ -429,6 +594,70 @@ static void reload_current(void)
         load_embedded(0, 0);
     else if (g_src == SRC_ARTICLE)
         load_embedded(1, 0);
+    tab_save();
+}
+
+static void vk_close(void)
+{
+    g_vk_visible = 0;
+    g_vk_target = NULL;
+    g_dirty = 1;
+}
+
+static void vk_open(S2M_TextInput *field)
+{
+    if (field == NULL)
+        return;
+    g_vk_visible = 1;
+    g_vk_row = 0;
+    g_vk_col = 0;
+    g_vk_shift = 0;
+    g_vk_target = field;
+    field->focused = 1;
+    field->blink = 1;
+    g_dirty = 1;
+}
+
+static void vk_type_current(void)
+{
+    char ch;
+    if (!g_vk_visible || g_vk_target == NULL)
+        return;
+    ch = s2m_vk_rows(g_vk_row)[g_vk_col];
+    if (g_vk_shift && ch >= 'a' && ch <= 'z')
+        ch = (char)(ch - 'a' + 'A');
+    s2m_text_key(g_vk_target, S2M_KEY_CHAR, (unsigned char)ch, 0, 0);
+    g_dirty = 1;
+}
+
+static void vk_press(int index)
+{
+    if (g_vk_target == NULL)
+        return;
+    if (index >= 0 && index < 44) {
+        g_vk_row = index / 11;
+        g_vk_col = index % 11;
+        vk_type_current();
+    } else if (index == S2M_VK_SHIFT) {
+        g_vk_shift = !g_vk_shift;
+        g_dirty = 1;
+    } else if (index == S2M_VK_SPACE) {
+        s2m_text_key(g_vk_target, S2M_KEY_CHAR, ' ', 0, 0);
+        g_dirty = 1;
+    } else if (index == S2M_VK_BACKSPACE) {
+        s2m_text_key(g_vk_target, S2M_KEY_BACKSPACE, 0, 0, 0);
+        g_dirty = 1;
+    } else if (index == S2M_VK_ENTER) {
+        if (g_vk_target == &g_url_edit)
+            submit_url();
+        else if (g_opt_field != 0)
+            options_save_field();
+        vk_close();
+    } else if (index == S2M_VK_CLOSE) {
+        vk_close();
+        if (g_vk_target == &g_url_edit)
+            unfocus_url();
+    }
 }
 
 static void focus_url(int select_all, const char *initial)
@@ -442,12 +671,14 @@ static void focus_url(int select_all, const char *initial)
         g_url_edit.cursor = n = g_url_edit.len;
     g_url_edit.focused = 1;
     g_url_edit.blink = 1;
+    vk_open(&g_url_edit);
     g_dirty = 1;
 }
 
 static void unfocus_url(void)
 {
     g_url_focus = 0;
+    vk_close();
     g_dirty = 1;
 }
 
@@ -455,6 +686,7 @@ static void submit_url(void)
 {
     char text[512];
     snprintf(text, sizeof(text), "%s", g_url_edit.text);
+    vk_close();
     unfocus_url();
     if (text[0] == 0)
         return;
@@ -533,7 +765,7 @@ static void options_open(int tab)
 
 static int options_count(void)
 {
-    if (g_opt_tab == S2M_OPT_SETTINGS) return 9;
+    if (g_opt_tab == S2M_OPT_SETTINGS) return 10;
     if (g_opt_tab == S2M_OPT_BOOKMARKS) return 1 + g_profile.nbookmarks;
     if (g_opt_tab == S2M_OPT_HISTORY) return 1 + g_profile.nhistory;
     return 0;
@@ -566,12 +798,14 @@ static void options_save_field(void)
                  "%s", g_home_edit.text);
     } else if (g_opt_field == 2) {
         snprintf(g_profile.settings.proxy, sizeof(g_profile.settings.proxy),
-                 "%s", g_proxy_edit.text);
+                 "%.*s", (int)sizeof(g_profile.settings.proxy) - 1,
+                 g_proxy_edit.text);
         s2m_ps2_net_set_proxy(g_profile.settings.proxy);
     }
     g_home_edit.focused = 0;
     g_proxy_edit.focused = 0;
     g_opt_field = 0;
+    vk_close();
     save_profile();
     g_dirty = 1;
 }
@@ -596,36 +830,50 @@ static void options_activate(void)
             g_profile.settings.scrollbar = !g_profile.settings.scrollbar;
             save_profile();
             break;
-        case 3:
+        case 3: {
+            int view = g_view;
+            g_profile.settings.aspect = !g_profile.settings.aspect;
+            g_content_w = g_profile.settings.aspect ? GS_W : 640;
+            g_off_x = (GS_W - g_content_w) / 2;
+            s2m_layout(&g_doc, &g_layout, g_content_w);
+            clamp_scroll();
+            g_view = view;
+            save_profile();
+            break;
+        }
+        case 4:
             g_profile.settings.network_on_boot =
                 !g_profile.settings.network_on_boot;
             save_profile();
             break;
-        case 4:
+        case 5:
             g_profile.settings.start_mode =
                 (g_profile.settings.start_mode + 1) % 3;
             save_profile();
             break;
-        case 5:
+        case 6:
             g_opt_field = 1;
             s2m_text_set(&g_home_edit, g_profile.settings.home);
             g_home_edit.focused = 1;
+            vk_open(&g_home_edit);
             break;
-        case 6:
+        case 7:
             g_opt_field = 2;
             s2m_text_set(&g_proxy_edit, g_profile.settings.proxy);
             g_proxy_edit.focused = 1;
+            vk_open(&g_proxy_edit);
             break;
-        case 7:
+        case 8:
             s2m_profile_history_clear(&g_profile);
             save_profile();
             set_status("History cleared");
             break;
-        case 8:
+        case 9:
             s2m_profile_reset(&g_profile);
+            s2m_ps2_net_clear_cookies();
             s2m_ps2_net_set_proxy(g_profile.settings.proxy);
             save_profile();
-            set_status("Settings reset");
+            set_status("Settings and cookies reset");
             break;
         default:
             break;
@@ -679,12 +927,38 @@ static void options_close(void)
     g_opt_field = 0;
     g_home_edit.focused = 0;
     g_proxy_edit.focused = 0;
+    vk_close();
     g_dirty = 1;
 }
 
 static void handle_key(S2M_InputEvent *e)
 {
     int ch = e->ch;
+    if (g_vk_visible) {
+        if (e->key == S2M_KEY_ESC) {
+            vk_close();
+            return;
+        }
+        if (g_vk_target != NULL) {
+            if (e->key == S2M_KEY_ENTER) {
+                if (g_vk_target == &g_url_edit)
+                    submit_url();
+                else if (g_opt_field != 0)
+                    options_save_field();
+                vk_close();
+                return;
+            }
+            if (e->key == S2M_KEY_CHAR || e->key == S2M_KEY_BACKSPACE ||
+                e->key == S2M_KEY_DELETE || e->key == S2M_KEY_LEFT ||
+                e->key == S2M_KEY_RIGHT || e->key == S2M_KEY_HOME ||
+                e->key == S2M_KEY_END) {
+                s2m_text_key(g_vk_target, e->key, ch, e->shift, e->ctrl);
+                g_dirty = 1;
+                return;
+            }
+        }
+        vk_close();
+    }
     if (g_url_focus) {
         int r = s2m_text_key(&g_url_edit, e->key, ch, e->shift, e->ctrl);
         if (r == S2M_TEXT_SUBMIT)
@@ -725,12 +999,18 @@ static void handle_key(S2M_InputEvent *e)
         }
         return;
     }
+    if (e->ctrl && e->key == S2M_KEY_TAB) {
+        tab_switch((g_tab + (e->shift ? g_ntabs - 1 : 1)) % g_ntabs);
+        return;
+    }
     if (e->ctrl) {
         if (ch == 'l' || ch == 'L') { focus_url(1, NULL); return; }
         if (ch == 'r' || ch == 'R') { reload_current(); return; }
         if (ch == 'd' || ch == 'D') { toggle_bookmark(); return; }
         if (ch == 'o' || ch == 'O') { options_open(S2M_OPT_SETTINGS); return; }
         if (ch == 'h' || ch == 'H') { navigate_url(g_profile.settings.home, 1); return; }
+        if (ch == 't' || ch == 'T') { tab_new(); return; }
+        if (ch == 'w' || ch == 'W') { tab_close(); return; }
     }
     if (e->key == S2M_KEY_CHAR && ch >= 32) {
         focus_url(0, "");
@@ -777,20 +1057,35 @@ static void clamp_scroll(void)
 static int chrome_click(int x, int y)
 {
     if (y < S2M_CHROME_TABS_H) {
-        if (x >= 200 && x <= 220) { navigate_url("s2m://start", 1); return 1; }
-        if (x >= 234 && x <= 254) { set_start_page(); g_dirty = 1; return 1; }
+        int i;
+        for (i = 0; i < g_ntabs; ++i) {
+            int tx = 8 + i * 148;
+            if (x >= tx + 126 && x <= tx + 144) {
+                g_tab = i;
+                tab_close();
+                return 1;
+            }
+            if (x >= tx && x < tx + 126) {
+                tab_switch(i);
+                return 1;
+            }
+        }
+        if (x >= 8 + g_ntabs * 148 && x <= 24 + g_ntabs * 148) {
+            tab_new();
+            return 1;
+        }
         return 0;
     }
     if (y >= 34 && y <= 62) {
         if (x >= 12 && x <= 28) { go_back(); return 1; }
         if (x >= 40 && x <= 56) { go_forward(); return 1; }
         if (x >= 68 && x <= 84) { reload_current(); return 1; }
-        if (x >= 556 && x <= 572) { toggle_bookmark(); return 1; }
-        if (x >= 596 && x <= 620) { options_open(S2M_OPT_SETTINGS); return 1; }
-        if (x >= 96 && x <= 592) {
+        if (x >= g_content_w - 84 && x <= g_content_w - 68) { toggle_bookmark(); return 1; }
+        if (x >= g_content_w - 44 && x <= g_content_w - 20) { options_open(S2M_OPT_SETTINGS); return 1; }
+        if (x >= 96 && x <= g_content_w - 48) {
             if (!g_url_focus)
                 focus_url(1, NULL);
-            s2m_text_click(&g_url_edit, x - 130, 410);
+            s2m_text_click(&g_url_edit, x - 130, g_content_w - 240);
             g_dirty = 1;
             return 1;
         }
@@ -816,6 +1111,14 @@ static int link_at(int x, int y)
 
 static void handle_mouse_click(int x, int y)
 {
+    if (g_vk_visible) {
+        int i = s2m_ui_hit_test(&g_vk_hits, x, y);
+        if (i >= 0 && g_vk_hits.hits[i].kind == S2M_HIT_VK_KEY) {
+            vk_press(g_vk_hits.hits[i].index);
+            return;
+        }
+        return;
+    }
     if (chrome_click(x, y))
         return;
     if (g_view == VIEW_START) {
@@ -881,7 +1184,7 @@ static void handle_mouse_click(int x, int y)
             open_link();
             return;
         }
-        if (x >= 632 && g_layout.height > PAGE_H) {
+        if (x >= g_content_w - 8 && g_layout.height > PAGE_H) {
             int max = g_layout.height - PAGE_H;
             int rel = y - S2M_CHROME_H;
             if (rel < 0) rel = 0;
@@ -904,7 +1207,38 @@ static void handle_mouse_move(int x, int y)
 
 static void handle_pad(unsigned short pressed)
 {
+    if (g_vk_visible) {
+        if (pressed & PAD_UP) { g_vk_row = (g_vk_row + 3) % 4; g_dirty = 1; }
+        if (pressed & PAD_DOWN) { g_vk_row = (g_vk_row + 1) % 4; g_dirty = 1; }
+        if (pressed & PAD_LEFT) { g_vk_col = (g_vk_col + 10) % 11; g_dirty = 1; }
+        if (pressed & PAD_RIGHT) { g_vk_col = (g_vk_col + 1) % 11; g_dirty = 1; }
+        if (pressed & PAD_CROSS) vk_type_current();
+        if (pressed & PAD_SQUARE) {
+            if (g_vk_target != NULL) {
+                s2m_text_key(g_vk_target, S2M_KEY_BACKSPACE, 0, 0, 0);
+                g_dirty = 1;
+            }
+        }
+        if (pressed & PAD_TRIANGLE) vk_press(S2M_VK_ENTER);
+        if (pressed & PAD_CIRCLE) vk_press(S2M_VK_CLOSE);
+        if (pressed & PAD_L1) { g_vk_shift = !g_vk_shift; g_dirty = 1; }
+        if (pressed & PAD_R1) {
+            if (g_vk_target != NULL) {
+                s2m_text_key(g_vk_target, S2M_KEY_CHAR, ' ', 0, 0);
+                g_dirty = 1;
+            }
+        }
+        if (pressed & PAD_START) vk_close();
+        return;
+    }
     if (g_url_focus) {
+        if (pressed & PAD_SELECT) {
+            if (g_vk_visible)
+                vk_close();
+            else
+                vk_open(&g_url_edit);
+            return;
+        }
         if (pressed & (PAD_CIRCLE | PAD_TRIANGLE)) {
             unfocus_url();
         } else if (pressed & PAD_CROSS) {
@@ -916,8 +1250,19 @@ static void handle_pad(unsigned short pressed)
     }
     if (g_view == VIEW_OPTIONS) {
         if (g_opt_field != 0) {
+            S2M_TextInput *f = g_opt_field == 1 ? &g_home_edit : &g_proxy_edit;
+            if (pressed & PAD_SELECT) {
+                if (g_vk_visible)
+                    vk_close();
+                else
+                    vk_open(f);
+                return;
+            }
             if (pressed & PAD_CROSS) options_save_field();
-            if (pressed & (PAD_CIRCLE | PAD_TRIANGLE)) g_opt_field = 0;
+            if (pressed & (PAD_CIRCLE | PAD_TRIANGLE)) {
+                g_opt_field = 0;
+                vk_close();
+            }
             g_dirty = 1;
             return;
         }
@@ -949,6 +1294,12 @@ static void handle_pad(unsigned short pressed)
         if (pressed & PAD_UP) { if (g_start_sel > 0) g_start_sel--; g_dirty = 1; }
         if (pressed & PAD_DOWN) { if (g_start_sel < n + 1) g_start_sel++; g_dirty = 1; }
         if (pressed & PAD_CROSS) start_activate();
+        if (pressed & PAD_L3) {
+            if (g_ntabs > 1) tab_switch((g_tab + g_ntabs - 1) % g_ntabs);
+        }
+        if (pressed & PAD_R3) {
+            if (g_ntabs > 1) tab_switch((g_tab + 1) % g_ntabs);
+        }
         if (pressed & PAD_L2) focus_url(1, NULL);
         if (pressed & PAD_SELECT) options_open(S2M_OPT_SETTINGS);
         if (pressed & PAD_START) g_quit = 1;
@@ -967,6 +1318,12 @@ static void handle_pad(unsigned short pressed)
     if (pressed & PAD_TRIANGLE) go_back();
     if (pressed & PAD_SQUARE) go_forward();
     if (pressed & PAD_CIRCLE) reload_current();
+    if (pressed & PAD_L3) {
+        if (g_ntabs > 1) tab_switch((g_tab + g_ntabs - 1) % g_ntabs);
+    }
+    if (pressed & PAD_R3) {
+        if (g_ntabs > 1) tab_switch((g_tab + 1) % g_ntabs);
+    }
     if (pressed & PAD_L2) focus_url(1, NULL);
     if (pressed & PAD_R2) toggle_bookmark();
     if (pressed & PAD_SELECT) options_open(S2M_OPT_SETTINGS);
@@ -976,7 +1333,7 @@ static void handle_pad(unsigned short pressed)
 static void swap_bgr(void)
 {
     int i;
-    for (i = 0; i < SCR_W * SCR_H; ++i) {
+    for (i = 0; i < GS_W * GS_H; ++i) {
         uint32_t c = g_fb[i];
         g_fb[i] = (c & 0xFF00FF00u) | ((c & 0xFFu) << 16) |
                   ((c >> 16) & 0xFFu);
@@ -986,13 +1343,22 @@ static void swap_bgr(void)
 static void upload_frame(void)
 {
     swap_bgr();
-    gsKit_texture_send_inline(g_gs, (u32 *)g_fb, SCR_W, SCR_H, g_tex.Vram,
-                              GS_PSM_CT32, SCR_W / 64, 0);
+    gsKit_texture_send_inline(g_gs, (u32 *)g_fb, GS_W, GS_H, g_tex.Vram,
+                              GS_PSM_CT32, GS_W / 64, 0);
     gsKit_clear(g_gs, GS_SETREG_RGBAQ(0, 0, 0, 0, 0));
-    gsKit_prim_sprite_texture(g_gs, &g_tex, 0, 0, 0, 0, SCR_W, SCR_H,
-                              SCR_W, SCR_H, 1, 0x80808080);
+    gsKit_prim_sprite_texture(g_gs, &g_tex, 0, 0, 0, 0, GS_W, GS_H,
+                              GS_W, GS_H, 1, 0x80808080);
     gsKit_queue_exec(g_gs);
-    gsKit_sync_flip(g_gs);
+    gsKit_vsync_nowait();
+}
+
+static void fill_chrome_tabs(S2M_ChromeState *st)
+{
+    int i;
+    for (i = 0; i < g_ntabs && i < 4; ++i)
+        st->tab_titles[i] = g_tabs[i].title;
+    st->tab_count = g_ntabs;
+    st->tab_active = g_tab;
 }
 
 static void compose(void)
@@ -1000,7 +1366,7 @@ static void compose(void)
     S2M_ChromeState st;
     int y;
     if (g_view == VIEW_START) {
-        s2m_ui_start_draw(g_fb, SCR_W, SCR_H, &g_profile, &g_logo,
+        s2m_ui_start_draw(g_scene, g_content_w, g_content_h, &g_profile, &g_logo,
                           g_start_sel, g_profile.settings.dark, g_status, &g_hits);
         memset(&st, 0, sizeof(st));
         st.tab_title = "New Tab";
@@ -1008,11 +1374,12 @@ static void compose(void)
         st.can_back = g_nav_pos > 0;
         st.can_forward = g_nav_pos + 1 < g_nav_n;
         st.starred = 0;
+        fill_chrome_tabs(&st);
         st.url_focused = g_url_focus;
         st.url_edit = g_url_focus ? &g_url_edit : NULL;
-        s2m_chrome_draw(g_fb, SCR_W, SCR_H, &st);
+        s2m_chrome_draw(g_scene, g_content_w, g_content_h, &st);
     } else if (g_view == VIEW_OPTIONS) {
-        s2m_ui_options_draw(g_fb, SCR_W, SCR_H, &g_profile, g_opt_tab,
+        s2m_ui_options_draw(g_scene, g_content_w, g_content_h, &g_profile, g_opt_tab,
                             g_opt_row, g_opt_scroll, g_opt_field,
                             &g_home_edit, &g_proxy_edit, g_net_info,
                             g_status, g_profile.settings.dark, &g_hits);
@@ -1021,17 +1388,19 @@ static void compose(void)
         st.url = "s2m://options";
         st.can_back = g_nav_pos > 0;
         st.can_forward = g_nav_pos + 1 < g_nav_n;
+        fill_chrome_tabs(&st);
         st.url_focused = g_url_focus;
         st.url_edit = g_url_focus ? &g_url_edit : NULL;
-        s2m_chrome_draw(g_fb, SCR_W, SCR_H, &st);
+        s2m_chrome_draw(g_scene, g_content_w, g_content_h, &st);
     } else {
         s2m_render_set_scrollbar(g_profile.settings.scrollbar);
-        s2m_render_theme(&g_layout, g_page, SCR_W, PAGE_H, g_scroll, g_selected,
+        s2m_render_theme(&g_layout, g_page, g_content_w, PAGE_H, g_scroll, g_selected,
                          g_profile.settings.dark,
                          g_profile.settings.dark ? 0xFF202124u : 0xFFFFFFFFu);
         for (y = 0; y < PAGE_H; ++y)
-            memcpy(&g_fb[(y + S2M_CHROME_H) * SCR_W], &g_page[y * SCR_W],
-                   (size_t)SCR_W * sizeof(uint32_t));
+            memcpy(&g_scene[(y + S2M_CHROME_H) * g_content_w],
+                   &g_page[y * g_content_w],
+                   (size_t)g_content_w * sizeof(uint32_t));
         memset(&st, 0, sizeof(st));
         st.tab_title = g_title;
         st.url = g_url;
@@ -1043,12 +1412,26 @@ static void compose(void)
         st.can_back = g_nav_pos > 0;
         st.can_forward = g_nav_pos + 1 < g_nav_n;
         st.starred = s2m_profile_bookmark_find(&g_profile, g_url) >= 0;
+        fill_chrome_tabs(&st);
         st.url_focused = g_url_focus;
         st.url_edit = g_url_focus ? &g_url_edit : NULL;
-        s2m_chrome_draw(g_fb, SCR_W, SCR_H, &st);
+        s2m_chrome_draw(g_scene, g_content_w, g_content_h, &st);
+    }
+    if (g_vk_visible)
+        s2m_ui_vk_draw(g_scene, g_content_w, g_content_h, g_vk_row, g_vk_col,
+                       g_vk_shift, g_profile.settings.dark, g_vk_target,
+                       &g_vk_hits);
+    {
+        int yy;
+        for (yy = 0; yy < GS_H; ++yy)
+            memset(&g_fb[yy * GS_W], 0, (size_t)GS_W * sizeof(uint32_t));
+        for (yy = 0; yy < g_content_h; ++yy)
+            memcpy(&g_fb[yy * GS_W + g_off_x],
+                   &g_scene[yy * g_content_w],
+                   (size_t)g_content_w * sizeof(uint32_t));
     }
     if (g_input.mouse_present)
-        s2m_ui_cursor(g_fb, SCR_W, SCR_H, g_input.mouse_x, g_input.mouse_y);
+        s2m_ui_cursor(g_fb, GS_W, GS_H, g_input.mouse_x, g_input.mouse_y);
 }
 
 static void present(void)
@@ -1060,7 +1443,7 @@ static void present(void)
 
 static void loading_step(int progress, const char *stage, const char *detail)
 {
-    s2m_ui_loading_draw(g_fb, SCR_W, SCR_H, progress, stage, detail, &g_logo);
+    s2m_ui_loading_draw(g_fb, GS_W, GS_H, progress, stage, detail, &g_logo);
     upload_frame();
 }
 
@@ -1100,11 +1483,11 @@ static void boot_start_page(void)
 static void init_gs(void)
 {
     g_gs = gsKit_init_global();
-    g_gs->Mode = GS_MODE_NTSC;
-    g_gs->Interlace = GS_INTERLACED;
-    g_gs->Field = GS_FIELD;
-    g_gs->Width = SCR_W;
-    g_gs->Height = SCR_H;
+    g_gs->Mode = GS_MODE_DTV_480P;
+    g_gs->Interlace = GS_NONINTERLACED;
+    g_gs->Field = GS_FRAME;
+    g_gs->Width = GS_W;
+    g_gs->Height = GS_H;
     g_gs->PSM = GS_PSM_CT32;
     g_gs->PSMZ = GS_PSMZ_32;
     g_gs->DoubleBuffering = GS_SETTING_OFF;
@@ -1117,16 +1500,16 @@ static void init_gs(void)
     gsKit_mode_switch(g_gs, GS_ONESHOT);
     gsKit_clear(g_gs, GS_SETREG_RGBAQ(0, 0, 0, 0, 0));
     gsKit_queue_exec(g_gs);
-    gsKit_sync_flip(g_gs);
+    gsKit_vsync_nowait();
 
     memset(&g_tex, 0, sizeof(g_tex));
-    g_tex.Width = SCR_W;
-    g_tex.Height = SCR_H;
+    g_tex.Width = GS_W;
+    g_tex.Height = GS_H;
     g_tex.PSM = GS_PSM_CT32;
     g_tex.Filter = GS_FILTER_NEAREST;
     g_tex.Mem = (u32 *)g_fb;
-    g_tex.TBW = SCR_W / 64;
-    g_tex.Vram = gsKit_vram_alloc(g_gs, gsKit_texture_size(SCR_W, SCR_H,
+    g_tex.TBW = GS_W / 64;
+    g_tex.Vram = gsKit_vram_alloc(g_gs, gsKit_texture_size(GS_W, GS_H,
                                                            GS_PSM_CT32),
                                   GSKIT_ALLOC_USERBUFFER);
 }
@@ -1152,8 +1535,16 @@ int main(int argc, char **argv)
     }
     init_logo();
     loading_step(3, "Starting S2M Browser", "Initializing the engine");
+    SifLoadModule("rom0:SIO2MAN", 0, NULL);
+    SifLoadModule("rom0:PADMAN", 0, NULL);
+    padInit(0);
+    padPortOpen(0, 0, g_pad_buf);
+    loading_step(6, "Starting pad", "Controller services ready");
 
     s2m_profile_load(&g_profile);
+    g_content_w = g_profile.settings.aspect ? GS_W : 640;
+    g_content_h = GS_H;
+    g_off_x = (GS_W - g_content_w) / 2;
     s2m_text_init(&g_url_edit, "");
     s2m_ps2_net_set_proxy(g_profile.settings.proxy);
     loading_step(12, "Loading settings", "Reading search path and bookmarks");
@@ -1183,16 +1574,12 @@ int main(int argc, char **argv)
     boot_start_page();
     if (g_nav_n == 0)
         nav_push(g_view == VIEW_START ? "s2m://start" : g_url);
+    tab_save();
     loading_step(92, "Rendering start page", "Fonts, layout and chrome");
     compose();
     upload_frame();
     loading_step(100, "Ready", "Starting the browser loop");
     DelayThread(200000);
-
-    SifLoadModule("rom0:SIO2MAN", 0, NULL);
-    SifLoadModule("rom0:PADMAN", 0, NULL);
-    padInit(0);
-    padPortOpen(0, 0, g_pad_buf);
 
     while (!g_quit) {
         int j;
@@ -1209,13 +1596,19 @@ int main(int argc, char **argv)
             handle_pad(pressed);
 
         if (g_input.mouse_prev != g_input.mouse_buttons) {
-            if ((g_input.mouse_buttons & 1) && !(g_input.mouse_prev & 1))
-                handle_mouse_click(g_input.mouse_x, g_input.mouse_y);
+            if ((g_input.mouse_buttons & 1) && !(g_input.mouse_prev & 1)) {
+                int mx = g_input.mouse_x - g_off_x;
+                if (mx >= 0 && mx < g_content_w)
+                    handle_mouse_click(mx, g_input.mouse_y);
+            }
             if ((g_input.mouse_buttons & 2) && !(g_input.mouse_prev & 2))
                 go_back();
         }
-        if (g_input.mouse_moved)
-            handle_mouse_move(g_input.mouse_x, g_input.mouse_y);
+        if (g_input.mouse_moved) {
+            int mx = g_input.mouse_x - g_off_x;
+            if (mx >= 0 && mx < g_content_w)
+                handle_mouse_move(mx, g_input.mouse_y);
+        }
         if (g_input.mouse_wheel != 0) {
             if (g_view == VIEW_BROWSER) {
                 g_scroll += (g_input.mouse_wheel > 0 ? -48 : 48);

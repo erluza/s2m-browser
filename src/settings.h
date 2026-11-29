@@ -14,6 +14,7 @@ typedef struct S2M_Settings {
     int dark;            /* dark page/chrome theme */
     int scrollbar;       /* draw the page scrollbar */
     int network_on_boot; /* bring up DHCP during the loading screen */
+    int aspect;          /* 0 = 4:3, 1 = 16:9 */
     int start_mode;      /* 0 start page, 1 last URL, 2 home */
     char home[512];
     char proxy[256];     /* host:port; empty = direct */

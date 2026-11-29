@@ -3,21 +3,22 @@
 ## Capas
 
 ```
-host_main.c / ps2_main.c        plataforma, I/O, pad, GS
+host_main.c / ps2_main.c        plataforma, I/O, pestañas, GS
         |
-chrome.c                        pestaña, toolbar, omnibox, iconos
+chrome.c / ui.c                 chrome, index, opciones, VK, emoji
         |
-render.c                        framebuffer, texto, imágenes, tema
+render.c                        framebuffer, texto AA, imágenes, tema
         |
 layout.c                        bloques, inline, wrap, tablas, <img>
         |
 html.c                          tokenizer, árbol, estilos, entidades
         |
-arena.c                         arena, strings, UTF-8 -> Latin-1
+arena.c                         arena, strings, UTF-8 -> Latin-1 + emoji
 ```
 
 El motor no depende de ps2sdk. `ps2_main.c` es la única capa que conoce
-gsKit, libpad y la textura GS. `host_main.c` usa sockets POSIX y archivos.
+gsKit, libpad, la textura GS y las pestañas. `host_main.c` usa sockets
+POSIX y archivos.
 
 ## Flujo de una página
 
@@ -25,37 +26,45 @@ gsKit, libpad y la textura GS. `host_main.c` usa sockets POSIX y archivos.
 2. `s2m_load_images` recorre los `<img>`, pide bytes al loader de la
    plataforma y decodifica a ARGB en la arena.
 3. `s2m_layout` recorre el árbol y produce:
-   - `runs[]`: fragmentos de texto posicionados.
-   - `links[]`: rectángulos de enlace fusionados por línea.
-   - `rects[]`: reglas y cajas.
+   - `runs[]`: fragmentos de texto posicionados;
+   - `links[]`: rectángulos de enlace fusionados por línea;
+   - `rects[]`: reglas y cajas;
    - `images[]`: imágenes posicionadas y escaladas.
 4. `s2m_render_theme` dibuja rects, imágenes y runs en un framebuffer
    ARGB.
 5. `s2m_chrome_draw` dibuja la parte superior y la burbuja de enlace.
+6. `ps2_main.c` compone chrome + página + VK en `g_scene`, copia a
+   `g_fb` (con offset 4:3 si corresponde) y sube la textura al GS.
 
 ## Memoria (PS2)
 
 | Uso | Tamaño |
 |---|---|
 | Arena de página | 6 MB |
-| Framebuffer 640x448x32 | 1.15 MB |
-| Buffer de página 640x380x32 | 0.97 MB |
+| Framebuffer 720x480x32 | 1.32 MiB |
+| Buffer de escena 720x480x32 | 1.32 MiB |
+| Buffer de página 720x412x32 | 1.13 MiB |
 | `S2M_Layout` (runs/links/imágenes) | ~0.35 MB |
-| Textura GS | 1.15 MB de VRAM |
+| Textura GS 720x480x32 | 1.32 MiB de VRAM |
+| Arena del logo | 64 KB |
 | Stack | 128 KB |
-| Código + rodata | ~2 MB |
+| Código + rodata (fuentes/emoji) | ~3 MB |
 
 Total EE bien por debajo de 32 MB. La arena se resetea en cada navegación;
 no hay `free` por nodo. Las imágenes también viven en la arena.
 
 ## Texto y layout
 
-- Fuente de página: 8x16, 256 glifos (ASCII + Latin-1), dos pesos.
+- Fuente de página: Noto Sans Mono 13 px en celdas 8x16, 256 glifos
+  (ASCII + Latin-1), regular y bold, 4 bits de alpha.
 - Ancho fijo de 8 px por carácter; `line-height` 16.
 - Wrap: se acumula ancho hasta el margen; se corta en el último espacio;
-  si la palabra no entra, corte duro.
+  si la palabra no entra, corte duro. Los tokens de emoji avanzan 16 px.
 - Tamaños: `h1/h2` a 2x; el resto a 1x. Negrita/subrayado por estilo.
 - Todo entero; no se usa `float` en layout.
+- Emoji: token de dos bytes `0x1F <índice+1>`; el render lo expande a 16x16
+  con alpha y color. El índice apunta a `s2m_emoji_cp`/`s2m_emoji_px`.
+- UI: Noto Sans 13 px proporcional, 191 glifos, mismo esquema de alpha.
 
 ## Imágenes
 
@@ -67,63 +76,93 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
   Si el ancho es >= 64 px, la imagen ocupa su propia línea.
 - Render: escalado nearest-neighbor y mezcla alfa contra el fondo.
 
-## PS2
+## PS2 y video
 
-- gsKit en modo NTSC 640x448, `GS_PSM_CT32`, sin doble buffer (4 MB de
-  VRAM no alcanzan para dos framebuffers + textura cómodamente).
+- gsKit en `GS_MODE_DTV_480P`, 720x480, `GS_PSM_CT32`, no entrelazado,
+  sin doble buffer (4 MB de VRAM no alcanzan para dos framebuffers +
+  textura).
 - El framebuffer lógico es `0xAARRGGBB`; antes de subirlo se intercambian
   R y B porque `GS_PSM_CT32` espera bytes RGBA.
 - Se sube la textura con `gsKit_texture_send_inline`; `gsKit_texture_upload`
   se colgaba con este tamaño en la versión usada.
+- El frame se cierra con `gsKit_vsync_nowait()`, no con
+  `gsKit_sync_flip()`: en PCSX2 el wait bloqueante de VSync podía dejar el
+  loop de UI esperando para siempre después de un redraw. El
+  `DelayThread(16000)` del loop ya limita el ritmo.
+- **16:9:** `g_content_w = 720`, `g_off_x = 0`.
+- **4:3:** `g_content_w = 640`, `g_off_x = 40`; compose limpia `g_fb` a
+  negro y copia la escena centrada. Es un viewport, no un cambio de modo
+  GS.
 - Sin MMU/paging: la arena es fija. Si una página no entra, se degrada
   (sin imágenes, sin estilos) antes que paginar.
-- El ELF carga `SIO2MAN`/`PADMAN` desde `rom0:` y usa `padRead`.
-- El bucle usa `DelayThread(16000)`; `SleepThread()` sin evento dejaba el
-  hilo dormido y el pad sin leer.
+- El ELF carga `SIO2MAN`/`PADMAN` y llama `padInit` **antes** de storage,
+  USB y red; así el pad sobrevive si una etapa posterior falla.
+- El bucle usa `DelayThread(16000)`.
+
+## Pestañas
+
+- `S2M_TabState[4]` guarda URL, título, `src`, scroll, selección, historial
+  (`nav[32]`) y el buffer HTML remoto.
+- `tab_save()` copia el estado activo; `tab_load()` lo restaura y
+  re-renderiza desde el HTML cacheado.
+- `tab_new()`, `tab_close()` y `tab_switch()` manejan el ciclo de vida.
+- `release_remote()` libera el buffer remoto y limpia el puntero de la
+  pestaña activa; `load_remote()` actualiza ambos punteros al mismo
+  buffer para no dejar referencias colgantes si falla el parseo.
+- El chrome recibe `tab_titles[]`, `tab_count` y `tab_active` en
+  `S2M_ChromeState`; el hit testing de la franja está en `chrome_click`.
 
 ## Entrada y editor
 
-- `ps2_input.c` carga `usbd.irx`, `ps2kbd.irx` y `ps2mouse.irx` embebidos
-  y alineados; el teclado va en RAW y el mouse en diferencial.
-- El mapa HID cubre letras, número, puntuación, Shift/Caps/Ctrl, edición,
+- `ps2_input.c` carga `usbd.irx`, `ps2kbd.irx` y `ps2mouse.irx`
+  embebidos y alineados; el teclado va en RAW y el mouse en diferencial.
+- El mapa HID cubre letras, números, puntuación, Shift/Caps/Ctrl, edición,
   flechas y Home/End; la repetición es propia (400 ms/60 ms).
-- El mouse acumula deltas, limita a 640x448 y entrega botones/rueda; el
-  cursor se dibuja al final del frame.
+- El mouse acumula deltas, limita a 720x480 y entrega botones/rueda; el
+  cursor se dibuja al final del frame. En 4:3 el hit testing resta
+  `g_off_x`.
 - `textinput.c` es un editor compacto: buffer 512, cursor, ancla de
   selección, scroll horizontal, caret, Ctrl+A/C/V/X, clic para mover.
-- Sin dispositivos, todo degrada a pad; no hay bloqueo de arranque.
+- Teclado virtual en `ui.c`: 4x11 + acciones, barra de vista previa del
+  campo activo, hitboxes y navegación por pad.
+- Si el VK está visible y llega una tecla USB imprimible, `handle_key` la
+  envía al mismo `S2M_TextInput`; Enter guarda/envía, Escape cierra.
 
 ## Opciones y persistencia
 
 - `settings.c` maneja `settings.ini`, `bookmarks.txt` y `history.txt`.
-- Bases: `mass:/S2M/`, `mc0:/S2M/`, `host:`; si ninguna escribe, queda
-  en memoria y se avisa.
+- Bases, en orden: `host:`, `mc0:/S2M/`, `mass:/S2M/`.
+  `host:` primero evita el cuelgue de `mass:` cuando no hay USB en PCSX2;
+  en hardware real `host:` falla rápido y sigue memory card/USB.
 - `ui.c` dibuja carga, index y opciones; devuelve hitboxes para el mouse.
-- `ps2_main.c` es la máquina de estados: START, BROWSER, OPTIONS y foco
-  de omnibox; aplica cada setting a su ruta real.
+- `ps2_main.c` es la máquina de estados: START, BROWSER, OPTIONS, foco de
+  omnibox y VK; aplica cada setting a su ruta real.
+- Reset vuelve a defaults y llama `s2m_ps2_net_clear_cookies()`.
 
 ## Red PS2
 
 - Los IRX `ps2dev9`, `netman` y `smap` van embebidos en `src/ps2_irx.h`
-  (38 KB, alineados a 64 bytes; sin alineación, `SifExecModuleBuffer` se
-  cuelga).
-- `s2m_ps2_net_init`: carga módulos, `NetManInit`, `ps2ipInit`, DHCP.
-  No resetea el IOP, así que el pad y el GS siguen vivos.
+  (alineados a 64 bytes; sin alineación, `SifExecModuleBuffer` se cuelga).
+- `s2m_ps2_net_init`: carga módulos, `NetManInit`, `ps2ipInit`, DHCP. No
+  resetea el IOP, así que el pad y el GS siguen vivos.
 - DNS: primero el del DHCP; si falla, se reintenta con 1.1.1.1.
 - HTTP/1.1: `connect` no bloqueante con `select` de 5 s, lectura con
   `select` de 8 s, tope de 1 MB, `Content-Length` y `chunked`.
-- La red arranca en la pantalla de carga; L2 solo enfoca la omnibox.
-- Las imágenes remotas se piden con el mismo cliente; las locales siguen
-  saliendo de hostfs/mass/mc.
-- Sin TLS, cookies ni redirecciones en la consola.
+- Cookies: jar de 64 en RAM, dominio/path/nombre/valor, `Max-Age=0` borra.
+- Redirecciones: 301/302/303/307/308, `Location` absoluto o relativo,
+  máximo 5; se libera el body anterior.
+- Proxy: URL absoluta en la request line.
+- Las imágenes remotas se piden con el mismo cliente; las locales salen
+  de hostfs/mass/mc.
+- Sin TLS en la consola; `https://` se rechaza.
 
 ## Host
 
 - `s2m-host` acepta archivo o `http://`.
 - Cliente HTTP/1.1: `Connection: close`, `Accept-Encoding: identity`,
   redirecciones (máx. 5), `Content-Length` y `chunked`.
-- Sin cookies ni TLS; `https://` se rechaza con un mensaje que sugiere el
-  proxy.
+- Sin cookies ni TLS en el cliente host; el camino PS2 es el que tiene
+  cookies.
 - Salida determinista: `layout.txt` (runs, links, rects, imágenes) y PPM.
 
 ## Pruebas
@@ -133,5 +172,7 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
 - `s2m-host --dump`: verdad de regresión del layout.
 - `s2m-host --chrome --ppm`: comparación visual sin emulador.
 - PCSX2 + F8: captura nativa del GS.
-- Entrada sintética: XTest con `KeyPress`, espera y `KeyRelease`; sin la
-  espera, PCSX2 no ve la tecla.
+- Entrada sintética: XTest con `KeyPress`, espera de 150-200 ms y
+  `KeyRelease`; sin la espera, PCSX2 no ve la tecla/pad.
+- Pruebas de cookies/redirect con `httpbin.org`; VK sólo con pad; pestañas
+  con Ctrl+T/Ctrl+W; switch 4:3 en Options.
