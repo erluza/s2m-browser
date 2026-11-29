@@ -172,6 +172,28 @@ envío del cookie en la petición redirigida.
 **Aceptación:** selftest "Chromium executed JS"; documento
 `docs/PROXY.md`. La prueba desde PCSX2 queda limitada por la NAT.
 
+## Fase 11 — CSS real con NetSurf libcss
+
+- Se auditó NetSurf 3.11: el **core es GPLv2** y no se copió; las
+  bibliotecas `libcss`, `libparserutils` y `libwapcaplet` son **MIT** y
+  se vendorizaron en `third_party/netsurf/`.
+- `src/css.c` implementa el `css_select_handler` sobre `S2M_Node`:
+  tag/clase/id/atributos, padre/hijos/hermanos, `:first-child`,
+  `:nth-*`, `:link`, etc.
+- Hojas: `<style>` embebido y `<link rel="stylesheet">` vía el mismo
+  loader de imágenes (HTTP o archivo local en host).
+- Cascada UA + autor, herencia, especificidad, `!important` y media
+  queries de pantalla.
+- Propiedades mapeadas: color, font-size (1x/2x), font-weight,
+  font-style, text-decoration, text-align, white-space, display:none,
+  visibility:hidden.
+- El layout sigue siendo el de S2M; libcss decide estilos, no reemplaza
+  el motor de bloques.
+
+**Aceptación:** `docs/screenshot-css.png` (index en PS2 con h1 rojo
+centrado y h2 amarillo), `corpus/css-test.html` y
+`corpus/css-external.html`; tests de CSS en `s2m-tests`.
+
 ## Pendiente (sin ambigüedad)
 
 1. **HTTPS por proxy**: CONNECT o proxy que termine TLS y entregue HTTP.
@@ -183,7 +205,8 @@ envío del cookie en la petición redirigida.
    falta memory card/USB físico.
 5. **Texto completo**: más allá de Latin-1 + 76 emoji; sin CJK ni fuentes
    web.
-6. **CSS de autor**: `<style>`, selectores y `@media`.
+6. **CSS avanzado**: márgenes, padding, bordes, backgrounds, floats,
+   flex/grid, posicionamiento, `@import`, `@font-face`.
 
 ## Evidencia de pruebas
 
@@ -199,6 +222,8 @@ envío del cookie en la petición redirigida.
 | VK fila de acciones | D-pad hasta Space/Enter; Cruz inserta/envía |
 | Mouse virtual | stick izquierdo + Cruz, validado con gamepad SDL virtual |
 | Proxy selftest | Chromium ejecutó JS y el DOM volvió por el proxy |
+| CSS libcss | `<style>` y `<link>`; h1/h2/p con color, bold y centrado |
+| CSS tests | `s2m-tests` valida selector de clase/id, inline y herencia |
 
 ## Mapa de archivos
 

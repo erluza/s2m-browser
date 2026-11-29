@@ -287,6 +287,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "parse failed\n");
         return 1;
     }
+    s2m_css_apply(&doc, width, host_image_loader, NULL);
     s2m_load_images(&doc, url, host_image_loader, NULL);
     s2m_layout(&doc, layout, width);
     t1 = now_ms();

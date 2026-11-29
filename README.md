@@ -42,9 +42,9 @@ Cookies y redirecciones verificadas contra `httpbin.org`:
 ## Estado
 
 - **PS2:** ELF independiente a 720x480 (16:9) con switch a un viewport 4:3
-  de 640 px. Pantalla de carga, index nativo, HTML/CSS inline, imágenes,
-  HTTP/1.1, cookies de sesión, redirecciones, cuatro pestañas, teclado
-  virtual, fuentes Noto con antialiasing y emoji a color.
+  de 640 px. Pantalla de carga, index nativo, HTML y CSS real (libcss),
+  imágenes, HTTP/1.1, cookies de sesión, redirecciones, cuatro pestañas,
+  teclado virtual, fuentes Noto con antialiasing y emoji a color.
 - **Host:** el mismo motor compila para Linux con preview de UI, dump de
   layout y PPM.
 - **Red:** HTTP directo, DHCP, DNS, proxy HTTP, cookies y hasta cinco
@@ -71,6 +71,13 @@ El diseño se informó con `docs/ucbrowser-java-941.md` y
 
 - Parser HTML tolerante: párrafos, títulos, listas, tablas, `pre`,
   `blockquote`, enlaces, formularios, imágenes y entidades.
+- **CSS real con libcss (MIT, de NetSurf):** `<style>` y
+  `<link rel="stylesheet">`, selectores de tipo/clase/id/atributo,
+  descendiente/hijo/hermanos, `:first-child`, `:nth-*`, cascada,
+  especificidad, herencia, `!important` y media queries de pantalla.
+- Propiedades CSS aplicadas: color, font-size (escala 1x/2x),
+  font-weight, font-style, text-decoration, text-align, white-space,
+  `display:none` y `visibility:hidden`.
 - Layout entero: wrap por palabras, corte duro, alineación, listas,
   tablas y formularios.
 - Imágenes PNG/JPEG/GIF/BMP con alfa y escalado (`stb_image`).
@@ -81,6 +88,11 @@ El diseño se informó con `docs/ucbrowser-java-941.md` y
 - **76 emoji a color** de Noto Color Emoji, 16x16, con tokens de dos
   bytes (`0x1F`, índice+1) en el texto Latin-1.
 - Tema claro/oscuro, scrollbar y selección de enlaces.
+
+Ejemplo de CSS aplicado en la PS2 (h1 rojo centrado, h2 amarillo,
+párrafo azul en negrita):
+
+![CSS con libcss](docs/screenshot-css.png)
 
 ### Chrome y navegación
 
@@ -206,7 +218,7 @@ export PATH=$PS2DEV/ee/bin:$PS2DEV/bin:$PATH
 make -f Makefile.ps2
 ```
 
-Genera `s2m.elf` (~3.8 MB con símbolos). Los IRX de red, teclado y mouse
+Genera `s2m.elf` (~9.5 MB con símbolos; ~1.4 MB stripped). Los IRX de red, teclado y mouse
 van embebidos; no hacen falta archivos externos.
 
 ### Regenerar fuentes y páginas
@@ -245,9 +257,11 @@ src/ui.c            carga, index, opciones, VK, cursor
 src/ps2_net.c       DHCP, DNS, HTTP, proxy, cookies, redirects
 src/chrome.c        pestañas, toolbar, omnibox
 src/emoji.c         tabla de emoji y tokens
-src/html.c          parser y estilos
+src/css.c           adaptador libcss -> S2M_Style
+src/html.c          parser, captura de <style> y defaults
 src/layout.c        layout, imágenes, tablas
 src/render.c        framebuffer, texto, tema
+third_party/netsurf libcss/libparserutils/libwapcaplet (MIT)
 proxy/s2m_proxy.py  proxy JS con Chromium headless
 ```
 
@@ -262,7 +276,10 @@ proxy/s2m_proxy.py  proxy JS con Chromium headless
   física con un mouse USB sigue pendiente. No se valida acá como hecho.
 - **Texto:** Latin-1 más 76 emoji; otros code points se muestran como `?`.
   Sin fuentes web ni CJK.
-- **CSS:** sólo estilos inline; `<style>` se ignora.
+- **CSS:** libcss resuelve selectores y cascada, pero el layout sólo
+  mapea color, tipografía, alineación, whitespace, display:none y
+  visibility. Márgenes, padding, bordes, backgrounds, floats, flex/grid
+  y posicionamiento todavía no se aplican. `@import` no se sigue.
 - **Cookies:** jar de sesión en RAM, sin expiración, `HttpOnly`, `Secure`
   ni `SameSite`. Se borran al reiniciar o con Reset.
 - **Pestañas:** máximo cuatro, cache en RAM; no se restauran al reiniciar.
@@ -280,6 +297,9 @@ proxy/s2m_proxy.py  proxy JS con Chromium headless
   (`assets/OFL.txt`).
 - Emoji: Noto Color Emoji, OFL-1.1.
 - Imágenes: `stb_image`, dominio público/MIT.
+- CSS: libcss 0.9.2, libparserutils 0.2.5 y libwapcaplet 0.4.3 de
+  NetSurf 3.11, licencia MIT. El core GPLv2 de NetSurf **no** se usó.
+  Ver `third_party/netsurf/` y `docs/NETSURF.md`.
 - IRX de red/input: ps2sdk, Academic Free License 2.0
   (`assets/PS2SDK-LICENSE.txt`).
 - Entrada USB y semántica de edición inspiradas en OptiCraft Heritage
@@ -288,4 +308,5 @@ proxy/s2m_proxy.py  proxy JS con Chromium headless
 
 Plan detallado y estado: `docs/PLAN.md`. Red: `docs/NETWORK.md`. Chrome,
 teclado virtual y aspecto: `docs/CHROME_UI.md`. Proxy: `docs/PROXY.md`.
-Fuentes: `docs/FONTS.md`. Pruebas: `docs/TESTING.md`.
+Fuentes: `docs/FONTS.md`. CSS/NetSurf: `docs/NETSURF.md`. Pruebas:
+`docs/TESTING.md`.

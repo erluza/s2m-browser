@@ -94,6 +94,10 @@ static uint32_t theme_color(uint32_t c, int dark)
     if (!dark)
         return c;
     switch (c & 0xFFFFFFu) {
+    case 0x000000: return 0xFFE8EAEDu;
+    case 0x111111: return 0xFFE8EAEDu;
+    case 0x222222: return 0xFFE8EAEDu;
+    case 0x333333: return 0xFFC0C4C8u;
     case 0x101010: return 0xFFE8EAEDu;
     case 0x0645AD: return 0xFF8AB4F8u;
     case 0x303030: return 0xFFC0C4C8u;

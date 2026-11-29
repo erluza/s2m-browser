@@ -82,7 +82,20 @@ vista previa.
 
 Resultado: la fila del espacio ya no queda inalcanzable.
 
-### 4. Mouse virtual
+### 4. CSS embebido y externo
+
+1. `./build/host/s2m-host --chrome --ppm css.ppm corpus/css-test.html`
+2. Verificar h1 rojo centrado, párrafo azul/negrita, nota verde/itálica,
+   enlace verde y el párrafo `.hidden` ausente.
+3. `./build/host/s2m-host --chrome --ppm ext.ppm corpus/css-external.html`
+4. Verificar que `style.css` se cargue por `<link>` y pinte el h1 naranja
+   centrado y el párrafo verde/negrita.
+5. En PS2: abrir `s2m://index`; el h1 debe verse rojo y centrado, el h2
+   amarillo y el párrafo intro azul/negrita.
+
+Resultado: `docs/screenshot-css.png`.
+
+### 5. Mouse virtual
 
 Requiere un pad analógico real o un gamepad SDL; con un pad mapeado a
 teclado las flechas analógicas no se mueven. Se validó con un gamepad
@@ -94,7 +107,7 @@ virtual uinput (Xbox 360) y PCSX2: stick izquierdo movió el cursor y A
 3. Cruz: click izquierdo.
 4. Presionar D-pad u otro botón: sale del modo y ejecuta su acción normal.
 
-### 5. Pestañas
+### 6. Pestañas
 
 1. Ctrl+T: aparece una segunda pestaña.
 2. Ctrl+L, escribir `example.com`, Enter.
@@ -103,7 +116,7 @@ virtual uinput (Xbox 360) y PCSX2: stick izquierdo movió el cursor y A
 
 Resultado: `docs/screenshot-tabs.png`.
 
-### 6. Cookies y redirects
+### 7. Cookies y redirects
 
 1. Ctrl+L, escribir `http://httpbin.org/cookies/set?s2m=on`, Enter.
 2. Esperar el 302 a `/cookies`.
@@ -111,7 +124,7 @@ Resultado: `docs/screenshot-tabs.png`.
 
 Resultado: `docs/screenshot-cookies.png`.
 
-### 7. Aspecto
+### 8. Aspecto
 
 1. Ctrl+O, Aspect, Cruz: pasa a 4:3.
 2. Verificar barras negras de 40 px y layout de 640.
@@ -119,14 +132,14 @@ Resultado: `docs/screenshot-cookies.png`.
 
 Resultado: `docs/screenshot-43.png`.
 
-### 8. Emoji
+### 9. Emoji
 
 1. Ctrl+L, `s2m://index`, Enter.
 2. Verificar el título del tab con 🎮, el H1 y la línea de emoji.
 
 Resultado: `docs/screenshot-emoji.png`.
 
-### 9. Proxy JS
+### 10. Proxy JS
 
 ```sh
 python3 proxy/s2m_proxy.py --selftest
@@ -141,3 +154,6 @@ Resultado esperado: `selftest OK: Chromium executed JS`.
 - El mouse USB no se validó con hardware físico.
 - La persistencia en `mass:`/`mc0:` no se validó con hardware físico; en
   PCSX2 se usa `host:`.
+- El CSS externo en PS2 usa el mismo loader que las imágenes; se validó
+  el camino host con `file://`. Falta una URL HTTP externa controlada
+  desde PCSX2 por la limitación de NAT.

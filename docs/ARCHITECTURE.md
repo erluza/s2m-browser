@@ -13,8 +13,13 @@ layout.c                        bloques, inline, wrap, tablas, <img>
         |
 html.c                          tokenizer, árbol, estilos, entidades
         |
+css.c                           libcss (MIT): selectores y cascada
+        |
 arena.c                         arena, strings, UTF-8 -> Latin-1 + emoji
 ```
+
+`third_party/netsurf/` contiene libcss 0.9.2, libparserutils 0.2.5 y
+libwapcaplet 0.4.3 (MIT). El core GPLv2 de NetSurf no se usa.
 
 El motor no depende de ps2sdk. `ps2_main.c` es la única capa que conoce
 gsKit, libpad, la textura GS y las pestañas. `host_main.c` usa sockets
@@ -32,7 +37,9 @@ POSIX y archivos.
    - `images[]`: imágenes posicionadas y escaladas.
 4. `s2m_render_theme` dibuja rects, imágenes y runs en un framebuffer
    ARGB.
-5. `s2m_chrome_draw` dibuja la parte superior y la burbuja de enlace.
+5. `css.c` aplica las hojas UA y del autor y escribe `S2M_Style` por
+   nodo antes del layout.
+6. `s2m_chrome_draw` dibuja la parte superior y la burbuja de enlace.
 6. `ps2_main.c` compone chrome + página + VK en `g_scene`, copia a
    `g_fb` (con offset 4:3 si corresponde) y sube la textura al GS.
 
@@ -48,7 +55,8 @@ POSIX y archivos.
 | Textura GS 720x480x32 | 1.32 MiB de VRAM |
 | Arena del logo | 64 KB |
 | Stack | 128 KB |
-| Código + rodata (fuentes/emoji) | ~3 MB |
+| Código + rodata (fuentes/emoji/libcss) | ~4.2 MB |
+| BSS total del ELF | ~11 MB |
 
 Total EE bien por debajo de 32 MB. La arena se resetea en cada navegación;
 no hay `free` por nodo. Las imágenes también viven en la arena.
@@ -65,6 +73,22 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
 - Emoji: token de dos bytes `0x1F <índice+1>`; el render lo expande a 16x16
   con alpha y color. El índice apunta a `s2m_emoji_cp`/`s2m_emoji_px`.
 - UI: Noto Sans 13 px proporcional, 191 glifos, mismo esquema de alpha.
+
+## CSS
+
+- `html.c` captura el texto crudo de cada `<style>` en
+  `doc->css_blocks[]` y conserva los `<link rel=stylesheet>` como nodos.
+- `css.c` crea una hoja UA estática, una hoja del autor con los bloques y
+  los `<link>` (loader de imágenes), y un `css_select_ctx`.
+- El handler consulta tag, clases, id, atributos, padre, hermanos,
+  `:first-child`, `:nth-*` y `:link` sobre `S2M_Node`; los textos heredan
+  el estilo del elemento padre.
+- Se mapean color, font-size (>=19 px = 2x), font-weight, font-style,
+  text-decoration, text-align, white-space, display:none y
+  visibility:hidden. El resto de propiedades se parsea pero no se aplica.
+- El atributo `style` se re-aplica al final para conservar su prioridad.
+- libcss usa malloc de newlib; se destruyen hojas, contexto y resultados
+  al terminar cada página.
 
 ## Imágenes
 
@@ -155,6 +179,8 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
 - Las imágenes remotas se piden con el mismo cliente; las locales salen
   de hostfs/mass/mc.
 - Sin TLS en la consola; `https://` se rechaza.
+- CSS externo: el loader de imágenes resuelve `http://` o archivos
+  locales; máximo 256 KB por página (sin límite de cantidad todavía).
 
 ## Host
 

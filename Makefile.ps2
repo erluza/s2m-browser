@@ -1,11 +1,37 @@
 EE_BIN = s2m.elf
-EE_OBJS = src/ps2_main.o src/arena.o src/html.o src/layout.o src/render.o src/dump.o src/chrome.o src/image.o src/ps2_net.o src/settings.o src/textinput.o src/emoji.o src/ui.o src/ps2_input.o src/url.o
-EE_LIBS = -lgskit -ldmakit -lpad -lkbd -lmouse -lnetman -lps2ip -lpatches -lm
-EE_INCS = -Iinclude -Iassets -Isrc -I$(GSKIT)/include
+EE_OBJS = src/ps2_main.o src/arena.o src/html.o src/layout.o src/render.o src/dump.o src/chrome.o src/image.o src/ps2_net.o src/settings.o src/textinput.o src/emoji.o src/css.o src/ui.o src/ps2_input.o src/url.o
+EE_LIBS = -L. -ls2mcss -lgskit -ldmakit -lpad -lkbd -lmouse -lnetman -lps2ip -lpatches -lm
+EE_INCS = -Iinclude -Iassets -Isrc -I$(GSKIT)/include \
+  -Ithird_party/netsurf/libcss/src -Ithird_party/netsurf/libcss/include \
+  -Ithird_party/netsurf/libwapcaplet/include \
+  -Ithird_party/netsurf/libparserutils/include -Ithird_party/netsurf/libparserutils/src
 EE_LDFLAGS = -L$(GSKIT)/lib
 include $(PS2SDK)/samples/Makefile.pref
 include $(PS2SDK)/samples/Makefile.eeglobal
 
+NS_DIR = third_party/netsurf
+NS_SRCS = $(shell find $(NS_DIR)/libwapcaplet/src $(NS_DIR)/libparserutils/src $(NS_DIR)/libcss/src -name '*.c' ! -name 'css_property_parser_gen.c')
+NS_OBJS = $(patsubst $(NS_DIR)/%.c,build/ns/%.o,$(NS_SRCS))
+NS_CFLAGS = $(EE_CFLAGS) -DWITHOUT_ICONV_FILTER \
+  -D_ALIGNED='__attribute__((aligned))' -DSTMTEXPR=1 \
+  -I$(NS_DIR)/libcss/src -I$(NS_DIR)/libcss/include \
+  -I$(NS_DIR)/libwapcaplet/include \
+  -I$(NS_DIR)/libparserutils/include -I$(NS_DIR)/libparserutils/src
+
+build/ns/%.o: $(NS_DIR)/%.c
+	@mkdir -p $(dir $@)
+	$(EE_CC) $(NS_CFLAGS) -c $< -o $@
+
+libs2mcss.a: $(NS_OBJS)
+	$(EE_AR) rcs $@ $(NS_OBJS)
+
+$(EE_BIN): libs2mcss.a
+
 $(EE_OBJS): include/s2m.h
+src/css.o: include/s2m.h
+src/ps2_main.o: src/demo_pages.h
 src/chrome.o: assets/icons.h assets/ui_font.h
 src/render.o: assets/font8x16.h
+
+clean:
+	rm -rf build/ns libs2mcss.a $(EE_OBJS) $(EE_BIN)

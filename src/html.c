@@ -46,6 +46,15 @@ static uint16_t tag_id(const char *name)
     return S2M_TAG_UNKNOWN;
 }
 
+const char *s2m_tag_name(uint16_t tag)
+{
+    size_t i;
+    for (i = 0; i < sizeof(k_tags) / sizeof(k_tags[0]); ++i)
+        if (k_tags[i].tag == tag)
+            return k_tags[i].name;
+    return "unknown";
+}
+
 static int tag_is_void(int tag)
 {
     switch (tag) {
@@ -121,8 +130,11 @@ static S2M_Node *node_new(P *p, S2M_NodeType type, uint16_t tag)
         return NULL;
     n->type = type;
     n->tag = tag;
+    n->css_priv = NULL;
+    n->css_node_data = NULL;
     if (p->cur != NULL) {
         n->parent = p->cur;
+        n->prev = p->cur->last;
         n->style = p->cur->style;
         if (p->cur->last != NULL)
             p->cur->last->next = n;
@@ -719,6 +731,12 @@ static void parse_start(P *p)
     if (tag == S2M_TAG_SCRIPT || tag == S2M_TAG_STYLE) {
         const char *close = tag == S2M_TAG_SCRIPT ? "</script" : "</style";
         int at = find_ci(p->s, p->pos, p->len, close);
+        if (tag == S2M_TAG_STYLE && p->doc->n_css < S2M_MAX_CSS_BLOCKS) {
+            int end = at >= 0 ? at : p->len;
+            p->doc->css_blocks[p->doc->n_css].p = p->s + p->pos;
+            p->doc->css_blocks[p->doc->n_css].len = end - p->pos;
+            p->doc->n_css++;
+        }
         if (at >= 0) {
             p->pos = at + (int)strlen(close);
             while (p->pos < p->len && p->s[p->pos] != '>')
@@ -854,6 +872,8 @@ int s2m_html_parse(S2M_Document *doc, S2M_Arena *a,
     root->type = S2M_NODE_DOC;
     root->style.color = 0x101010;
     root->style.scale = 1;
+    root->css_priv = NULL;
+    root->css_node_data = NULL;
     doc->root = root;
     p.cur = root;
     doc->url = s2m_str_dup(a, url != NULL ? url : "", url != NULL ? (int)strlen(url) : 0);
@@ -942,4 +962,10 @@ const char *s2m_attr_cstr(const S2M_Node *n, const char *name)
 {
     S2M_Attr *a = s2m_attr(n, name);
     return a != NULL ? a->value.p : NULL;
+}
+
+void s2m_apply_presentational(S2M_Node *n)
+{
+    if (n != NULL)
+        apply_attrs(n);
 }

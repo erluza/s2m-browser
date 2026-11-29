@@ -250,6 +250,7 @@ static int prepare_html(const unsigned char *data, int len, const char *url,
         set_status("Parse error");
         return -1;
     }
+    s2m_css_apply(&g_doc, g_content_w, ps2_image_loader, NULL);
     if (g_profile.settings.images)
         s2m_load_images(&g_doc, url, ps2_image_loader, NULL);
     s2m_layout(&g_doc, &g_layout, g_content_w);

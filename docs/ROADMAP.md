@@ -4,7 +4,7 @@ Sin fechas: cada hito termina con un artefacto ejecutable y una medición.
 
 ## Hecho
 
-- Motor HTML tolerante, CSS inline, tablas, listas, formularios, enlaces.
+- Motor HTML tolerante, CSS con libcss, tablas, listas, formularios, enlaces.
 - Layout entero, tema claro/oscuro, imágenes PNG/JPEG/GIF/BMP.
 - Fuentes Noto Sans/Mono con antialiasing de 4 bits, regular y bold.
 - 76 emoji a color de Noto Color Emoji, tokens en texto y chrome.
@@ -21,6 +21,11 @@ Sin fechas: cada hito termina con un artefacto ejecutable y una medición.
 - 16:9 (720x480) y viewport 4:3 (640 centrado) con switch en caliente.
 - HTTP/IPv4, DHCP, DNS con fallback, proxy, imágenes remotas y timeouts.
 - Cookies de sesión y redirecciones 3xx con hasta cinco saltos.
+- **CSS real con libcss (MIT, NetSurf):** `<style>`, `<link>`, selectores,
+  cascada, herencia, `!important` y media queries.
+- Mapeo CSS: color, tipografía, alineación, whitespace, display/visibility.
+- Mouse virtual con stick izquierdo y click con Cruz.
+- Navegación del VK a la fila de acciones (Space/Del/Enter/Close).
 - Proxy JS con Chromium headless y selftest.
 - Host `s2m-host` con dump, PPM y previews de UI.
 - ELF de PS2 con gsKit, pad, páginas embebidas y capturas F8.
@@ -51,7 +56,8 @@ Sin fechas: cada hito termina con un artefacto ejecutable y una medición.
 
 ### Motor
 
-- CSS de autor: `<style>`, selectores de clase/id y `@media`.
+- CSS avanzado: márgenes, padding, bordes, backgrounds, floats, flex/grid,
+  posicionamiento, `@import`, `@font-face`.
 - Tablas con `colspan`/`rowspan` y anchos por columna.
 - UTF-8 completo, más emoji y atlas CJK opcional.
 - Imágenes: JPEG progresivo, GIF animado (primer frame), presupuesto.

@@ -58,7 +58,7 @@ def render_html(url: str, timeout: int = 25) -> bytes:
 
 
 def fetch_asset(url: str, timeout: int = 20):
-    req = urllib.request.Request(url, headers={"User-Agent": "S2M/0.3"})
+    req = urllib.request.Request(url, headers={"User-Agent": "S2M/0.4"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.status, r.headers.get("Content-Type", "application/octet-stream"), r.read()
 

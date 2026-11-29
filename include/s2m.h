@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define S2M_VERSION "0.3.0"
+#define S2M_VERSION "0.4.0"
 
 /* Monospace cell. The embedded font is 8x16, baseline at row 12. */
 #define S2M_CELL_W 8
@@ -100,12 +100,22 @@ struct S2M_Node {
     S2M_Str text;
     S2M_Attr *attrs;
     S2M_Node *parent;
+    S2M_Node *prev;
     S2M_Node *first;
     S2M_Node *last;
     S2M_Node *next;
     uint32_t *img_pixels;   /* ARGB, decoded image for <img> */
     int img_w, img_h;
+    void *css_priv;         /* private libcss node info */
+    void *css_node_data;    /* libcss selection cache */
 };
+
+#define S2M_MAX_CSS_BLOCKS 8
+
+typedef struct S2M_CssBlock {
+    const char *p;
+    int len;
+} S2M_CssBlock;
 
 typedef struct S2M_Document {
     S2M_Arena *arena;
@@ -113,13 +123,23 @@ typedef struct S2M_Document {
     S2M_Str title;
     S2M_Str url;
     int nodes;
+    S2M_CssBlock css_blocks[S2M_MAX_CSS_BLOCKS];
+    int n_css;
 } S2M_Document;
 
 int s2m_html_parse(S2M_Document *doc, S2M_Arena *a,
                    const char *html, int len, const char *url);
 S2M_Attr *s2m_attr(const S2M_Node *n, const char *name);
 const char *s2m_attr_cstr(const S2M_Node *n, const char *name);
+const char *s2m_tag_name(uint16_t tag);
 int s2m_tag_is_block(int tag);
+void s2m_apply_presentational(S2M_Node *n);
+
+/* NetSurf libcss (MIT) style selection. */
+typedef int (*S2M_CssLoader)(const char *href, const char *base,
+                             unsigned char **data, int *len, void *user);
+int s2m_css_apply(S2M_Document *doc, int width, S2M_CssLoader loader,
+                  void *user);
 
 /* ---------------------------------------------------------------- layout */
 

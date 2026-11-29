@@ -867,6 +867,7 @@ int s2m_page_build(S2M_Arena *a, S2M_Document *doc, S2M_Layout *l,
 {
     if (s2m_html_parse(doc, a, html, len, url) != 0)
         return -1;
+    s2m_css_apply(doc, width, NULL, NULL);
     s2m_layout(doc, l, width);
     return 0;
 }

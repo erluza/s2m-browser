@@ -16,6 +16,24 @@ static int failures;
     } \
 } while (0)
 
+static S2M_Node *find_class(S2M_Node *n, const char *cls)
+{
+    S2M_Node *c;
+    if (n == NULL)
+        return NULL;
+    if (n->type == S2M_NODE_ELEM) {
+        const char *v = s2m_attr_cstr(n, "class");
+        if (v != NULL && strstr(v, cls) != NULL)
+            return n;
+    }
+    for (c = n->first; c != NULL; c = c->next) {
+        S2M_Node *r = find_class(c, cls);
+        if (r != NULL)
+            return r;
+    }
+    return NULL;
+}
+
 static S2M_Node *find_tag(S2M_Node *n, int tag)
 {
     S2M_Node *c;
@@ -152,6 +170,72 @@ int main(void)
     CHECK(s2m_streq(s2m_str("abc", 3), "abc"));
     CHECK(s2m_str_ieq(s2m_str("HREF", 4), "href"));
     CHECK(!s2m_streq(s2m_str("abc", 3), "abd"));
+
+    /* CSS via libcss: selector, cascade, inline style and text inheritance. */
+    {
+        const char *css_html =
+            "<html><head><style>"
+            "h1{color:#cc0000;text-align:center;font-size:24px}"
+            "p.intro{color:#0000cc;font-weight:bold}"
+            ".hidden{display:none}"
+            "#special{color:#aa00aa;text-decoration:underline}"
+            "</style></head><body>"
+            "<h1>Hola</h1><p class=\"intro\">Azul</p>"
+            "<p id=\"special\">Violeta</p>"
+            "<p class=\"hidden\">Oculto</p><p style=\"color:#008800\">Verde</p>"
+            "</body></html>";
+        S2M_Node *h1;
+        S2M_Node *intro;
+        S2M_Node *hidden;
+        S2M_Node *inline_p;
+        s2m_arena_reset(&arena);
+        CHECK(s2m_html_parse(&doc, &arena, css_html,
+                             (int)strlen(css_html), "test://css") == 0);
+        CHECK(doc.n_css == 1);
+        CHECK(s2m_css_apply(&doc, 640, NULL, NULL) == 0);
+        h1 = find_tag(doc.root, S2M_TAG_H1);
+        CHECK(h1 != NULL);
+        if (h1 != NULL) {
+            CHECK((h1->style.color & 0xFFFFFF) == 0xCC0000);
+            CHECK(h1->style.align == 1);
+            CHECK(h1->style.scale == 2);
+        }
+        intro = find_class(doc.root, "intro");
+        CHECK(intro != NULL);
+        if (intro != NULL) {
+            CHECK((intro->style.color & 0xFFFFFF) == 0x0000CC);
+            CHECK(intro->style.bold == 1);
+            CHECK(intro->first != NULL && intro->first->type == S2M_NODE_TEXT);
+            CHECK(intro->first != NULL &&
+                  (intro->first->style.color & 0xFFFFFF) == 0x0000CC);
+        }
+        hidden = find_class(doc.root, "hidden");
+        CHECK(hidden != NULL && hidden->style.display_none == 1);
+        inline_p = find_tag(doc.root, S2M_TAG_P);
+        while (inline_p != NULL && s2m_attr(inline_p, "style") == NULL)
+            inline_p = NULL;
+        /* The last paragraph has an inline style; find it by attribute. */
+        {
+            S2M_Node *n = doc.root;
+            S2M_Node *found = NULL;
+            while (n != NULL) {
+                if (n->type == S2M_NODE_ELEM && s2m_attr(n, "style") != NULL) {
+                    found = n;
+                    break;
+                }
+                if (n->first != NULL)
+                    n = n->first;
+                else {
+                    while (n != NULL && n->next == NULL)
+                        n = n->parent;
+                    n = n != NULL ? n->next : NULL;
+                }
+            }
+            CHECK(found != NULL);
+            if (found != NULL)
+                CHECK((found->style.color & 0xFFFFFF) == 0x008800);
+        }
+    }
 
     free(layout);
     if (failures) {
