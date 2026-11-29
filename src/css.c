@@ -607,6 +607,11 @@ static void apply_computed(S2M_Node *n, const css_computed_style *st)
     if (css_computed_color(st, &color) == CSS_COLOR_COLOR)
         s->color = color & 0xFFFFFFu;
 
+    if (css_computed_background_color(st, &color) == CSS_BACKGROUND_COLOR_COLOR) {
+        s->bg = color & 0xFFFFFFu;
+        s->bg_set = 1;
+    }
+
     if (css_computed_font_size(st, &len, &unit) == CSS_FONT_SIZE_DIMENSION &&
         unit == CSS_UNIT_PX) {
         int px = FIXTOINT(len);

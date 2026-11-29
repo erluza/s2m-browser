@@ -227,6 +227,25 @@ entidades; test en `s2m-tests`; `docs/screenshot-html5.png`.
 **Aceptación:** `docs/screenshot-menu.png`; scroll medido en PS2
 (`g_scroll` pasó de 0 a 240 con pulsos del stick derecho).
 
+## Fase 14 — Guestbook, formularios y anti-congelado
+
+- Formularios reales en el layout: input text/password, textarea, button,
+  checkbox/radio y select; hitboxes en `S2M_Layout.fields`.
+- Edición por teclado USB, VK, Tab/R3/L3 y mouse real/virtual; los valores
+  se sincronizan con `S2M_FormField`.
+- Submit clickeable que muestra un modal de demo; **no se envía POST**.
+- `body background` en mosaico; tablas con `bgcolor`, `width`, `border`,
+  `cellspacing`, `cellpadding` y texto `on_light`.
+- Presupuesto anti-freeze: 512 KB de HTML, 20.000 nodos, 4 imágenes de
+  contenido y 64 etiquetas `<img>`; si se excede, modal de memoria y
+  vuelta a la start page.
+- Modal en inglés compatible con mouse real, mouse virtual, D-pad,
+  Enter y click.
+
+**Aceptación:** `docs/screenshot-guestbook.png`,
+`docs/screenshot-guestbook-form.png`,
+`docs/screenshot-guestbook-demo.png` y `docs/screenshot-memory.png`.
+
 ## Pendiente (sin ambigüedad)
 
 1. **HTTPS por proxy**: CONNECT o proxy que termine TLS y entregue HTTP.
@@ -259,6 +278,8 @@ entidades; test en `s2m-tests`; `docs/screenshot-html5.png`.
 | CSS tests | `s2m-tests` valida selector de clase/id, inline y herencia |
 | HTML5 Hubbub | implied tags, tabla, entidades, custom tags, CSS |
 | Menú superior | 10 acciones; About abierto desde el menú en PS2 |
+| Guestbook | fondo, tabla, 2 campos llenados y botón modal; sin POST |
+| Anti-freeze | portada con 186 imágenes -> modal de memoria, sin cuelgue |
 | Rueda stick R | scroll 0→240 y página desplazada en PS2 |
 
 ## Mapa de archivos

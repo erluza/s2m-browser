@@ -103,6 +103,22 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
 - libcss usa malloc de newlib; se destruyen hojas, contexto y resultados
   al terminar cada página.
 
+## Formularios, fondos y tablas
+
+- `s2m_collect_forms` recorre el árbol y crea `S2M_FormField` para inputs,
+  textareas, botones y selects; el layout emite `S2M_FieldRect` con
+  hitbox y una copia viva del valor.
+- Los campos de texto se editan con `g_form_edit` (`S2M_TextInput`), se
+  sincronizan cada frame y se dibujan en `render.c`; Tab/R3/L3 recorren.
+- El submit sólo abre un modal de demo; no hay POST.
+- `s2m_load_images` carga `body background` aparte y decodifica hasta
+  4 MB; el renderer lo mosaiquea antes de tablas y texto.
+- Las tablas leen `bgcolor`, `width`, `border`, `cellspacing` y
+  `cellpadding`; emiten fill/border rects y activan `on_light` para que
+  el texto sobre blanco sea negro.
+- El presupuesto anti-freeze corta la carga antes de imágenes/red si hay
+  más de 64 `<img>`, y limita HTML a 512 KB y 20.000 nodos.
+
 ## Imágenes
 
 - `stb_image` decodifica PNG/JPEG/GIF/BMP a RGBA.

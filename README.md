@@ -47,6 +47,21 @@ HTML5 tolerante con Hubbub (tablas, entidades y etiquetas sin cerrar):
 
 ![HTML5](docs/screenshot-html5.png)
 
+Guestbook de The Old Net con fondo, tabla blanca y formulario real:
+
+![Guestbook](docs/screenshot-guestbook.png)
+
+Campos editables y botón clickeable, sin enviar el mensaje real:
+
+![Formulario](docs/screenshot-guestbook-form.png)
+
+![Demo de envío](docs/screenshot-guestbook-demo.png)
+
+La portada de The Old Net (186 imágenes) se frena de forma segura con
+este modal en vez de congelar la consola:
+
+![Memoria insuficiente](docs/screenshot-memory.png)
+
 ## Estado
 
 - **PS2:** ELF independiente a 720x480 (16:9) con switch a un viewport 4:3
@@ -88,6 +103,18 @@ El diseño se informó con `docs/ucbrowser-java-941.md` y
   `<link rel="stylesheet">`, selectores de tipo/clase/id/atributo,
   descendiente/hijo/hermanos, `:first-child`, `:nth-*`, cascada,
   especificidad, herencia, `!important` y media queries de pantalla.
+- **Formularios HTML:** input text/password, textarea, botones,
+  checkbox/radio y select; valores editables con teclado USB, teclado
+  virtual o D-pad. El botón de submit muestra un modal de demo y **no
+  hace POST**.
+- **Fondos y tablas:** `body background` con mosaico, `bgcolor`,
+  `width`, `border`, `cellspacing`, `cellpadding`, tabla centrada y
+  texto oscuro sobre cajas claras.
+- **Anti-congelado:** límite de 512 KB por página, 20.000 nodos, 4
+  imágenes de contenido y 64 etiquetas `<img>`; si el sitio excede el
+  presupuesto, muestra un modal en inglés y vuelve a la start page.
+- **Modal de error/demo:** compatible con mouse real, mouse virtual y
+  D-pad; se cierra con X/Enter, clic o cualquier botón del pad.
 - Propiedades CSS aplicadas: color, font-size (escala 1x/2x),
   font-weight, font-style, text-decoration, text-align, white-space,
   `display:none` y `visibility:hidden`.
@@ -200,6 +227,8 @@ párrafo azul en negrita):
 | Mouse | Clic en chrome, enlaces, bookmarks, opciones; rueda = scroll |
 | Stick izquierdo | Mueve el cursor virtual; Cruz = click izquierdo |
 | Stick derecho | Rueda del mouse: scroll arriba/abajo (también mueve selección en start) |
+| Tab / R3 | Siguiente campo de formulario; Shift+Tab / L3 anterior |
+| Enter / Cruz en botón | Modal de demo, no envía el formulario |
 | Otro botón (con cursor virtual) | Sale del mouse virtual y ejecuta su acción normal |
 
 En PCSX2, para teclado/mouse USB: `[USB1] Type = hidkbd`,
@@ -297,8 +326,12 @@ proxy/s2m_proxy.py  proxy JS con Chromium headless
 - **Texto:** la salida de Hubbub es UTF-8, pero el render S2M sigue en
   Latin-1 más 76 emoji; otros code points se muestran como `?`. Sin
   fuentes web ni CJK.
-- **HTML5:** Hubbub construye el árbol; no hay scripts, formularios
-  interactivos ni sandbox de DOM. Límite de 20.000 nodos por página.
+- **HTML5:** Hubbub construye el árbol; no hay scripts ni sandbox de
+  DOM. Límite de 20.000 nodos por página.
+- **Formularios:** no se envían datos reales; el submit es un modal de
+  demo. No hay file upload, validación ni métodos POST.
+- **Fondos:** sólo `body background` y colores de tabla; no hay
+  `background-image` CSS general ni gradientes.
 - **CSS:** libcss resuelve selectores y cascada, pero el layout sólo
   mapea color, tipografía, alineación, whitespace, display:none y
   visibility. Márgenes, padding, bordes, backgrounds, floats, flex/grid

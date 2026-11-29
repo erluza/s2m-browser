@@ -17,6 +17,8 @@
 
 static int s_kbd;
 static int s_mouse;
+static int s_mouse_retry;
+static int s_mouse_tries;
 static int s_mods;
 static int s_caps;
 static int s_mouse_x = 360, s_mouse_y = 240;
@@ -102,6 +104,8 @@ void s2m_input_init(void)
         PS2MouseSetAccel(1.4f);
         s_mouse = 1;
     }
+    s_mouse_retry = 120;
+    s_mouse_tries = 0;
 }
 
 void s2m_input_shutdown(void)
@@ -135,6 +139,21 @@ void s2m_input_poll(S2M_InputFrame *f)
     int i;
 
     memset(f, 0, sizeof(*f));
+    if (!s_mouse && s_mouse_tries < 8) {
+        if (s_mouse_retry > 0) {
+            s_mouse_retry--;
+        } else {
+            s_mouse_retry = 120;
+            s_mouse_tries++;
+            if (PS2MouseInit() >= 0) {
+                PS2MouseSetReadMode(PS2MOUSE_READMODE_DIFF);
+                PS2MouseSetBoundary(0, 719, 0, 479);
+                PS2MouseSetPosition(s_mouse_x, s_mouse_y);
+                PS2MouseSetAccel(1.4f);
+                s_mouse = 1;
+            }
+        }
+    }
     f->kbd_present = s_kbd;
     f->mouse_present = s_mouse;
 

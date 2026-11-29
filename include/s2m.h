@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define S2M_VERSION "0.5.0"
+#define S2M_VERSION "0.6.0"
 
 /* Monospace cell. The embedded font is 8x16, baseline at row 12. */
 #define S2M_CELL_W 8
@@ -78,6 +78,7 @@ typedef enum {
 
 typedef struct S2M_Style {
     uint32_t color;      /* 0xRRGGBB */
+    uint32_t bg;         /* 0xRRGGBB */
     uint8_t bold;
     uint8_t italic;
     uint8_t underline;
@@ -85,6 +86,8 @@ typedef struct S2M_Style {
     uint8_t display_none;
     uint8_t scale;       /* 1 or 2 */
     uint8_t align;       /* 0 left, 1 center, 2 right */
+    uint8_t bg_set;
+    uint8_t on_light;    /* text drawn over a light box */
 } S2M_Style;
 
 typedef struct S2M_Attr {
@@ -102,6 +105,7 @@ struct S2M_Node {
     S2M_Style style;
     S2M_Str text;
     S2M_Str name;           /* element tag name when not in S2M_Tag */
+    int form_index;         /* 1-based form field index, 0 = none */
     S2M_Attr *attrs;
     S2M_Node *parent;
     S2M_Node *prev;
@@ -121,6 +125,27 @@ typedef struct S2M_CssBlock {
     int len;
 } S2M_CssBlock;
 
+#define S2M_MAX_FIELDS 16
+
+enum {
+    S2M_FIELD_TEXT = 1,
+    S2M_FIELD_PASSWORD,
+    S2M_FIELD_TEXTAREA,
+    S2M_FIELD_BUTTON,
+    S2M_FIELD_CHECKBOX,
+    S2M_FIELD_RADIO,
+    S2M_FIELD_SELECT
+};
+
+typedef struct S2M_FormField {
+    int type;
+    S2M_Node *node;
+    char name[64];
+    char value[512];
+    int rows, cols, size;
+    int checked;
+} S2M_FormField;
+
 typedef struct S2M_Document {
     S2M_Arena *arena;
     S2M_Node *root;
@@ -129,6 +154,12 @@ typedef struct S2M_Document {
     int nodes;
     S2M_CssBlock css_blocks[S2M_MAX_CSS_BLOCKS];
     int n_css;
+    S2M_FormField forms[S2M_MAX_FIELDS];
+    int n_forms;
+    uint32_t *bg_pixels;
+    int bg_w, bg_h;
+    int oom;
+    int too_heavy;
 } S2M_Document;
 
 int s2m_html_parse(S2M_Document *doc, S2M_Arena *a,
@@ -160,6 +191,7 @@ typedef struct S2M_Run {
     uint8_t bold;
     uint8_t underline;
     uint8_t scale;
+    uint8_t on_light;
 } S2M_Run;
 
 typedef struct S2M_Link {
@@ -172,7 +204,8 @@ typedef struct S2M_Rect {
     int16_t x, y;
     uint16_t w, h;
     uint32_t color;
-    uint8_t kind;       /* 0 rule, 1 box */
+    uint8_t kind;       /* 0 rule, 1 box, 2 filled background */
+    uint8_t on_light;
 } S2M_Rect;
 
 typedef struct S2M_Image {
@@ -182,19 +215,33 @@ typedef struct S2M_Image {
     const uint32_t *pixels; /* ARGB */
 } S2M_Image;
 
+typedef struct S2M_FieldRect {
+    int16_t x, y;
+    uint16_t w, h;
+    uint8_t type;
+    uint8_t index;      /* 0-based form index */
+    uint8_t checked;
+    S2M_Str text;
+} S2M_FieldRect;
+
 typedef struct S2M_Layout {
     int width;
     int height;
-    int nruns, nlinks, nrects, nhrefs, nimages;
+    int nruns, nlinks, nrects, nhrefs, nimages, nfields;
     int truncated;
+    int active_field;
     S2M_Run runs[S2M_MAX_RUNS];
     S2M_Link links[S2M_MAX_LINKS];
     S2M_Rect rects[S2M_MAX_RECTS];
     S2M_Str hrefs[S2M_MAX_HREFS];
     S2M_Image images[S2M_MAX_IMAGES];
+    S2M_FieldRect fields[S2M_MAX_FIELDS];
+    uint32_t *bg_pixels;
+    int bg_w, bg_h;
 } S2M_Layout;
 
 void s2m_layout(S2M_Document *doc, S2M_Layout *l, int width);
+void s2m_collect_forms(S2M_Document *doc);
 int s2m_page_build(S2M_Arena *a, S2M_Document *doc, S2M_Layout *l,
                    const char *html, int len, const char *url, int width);
 
@@ -203,6 +250,8 @@ typedef int (*S2M_ImageLoader)(const char *src, const char *base,
                                unsigned char **data, int *len, void *user);
 int s2m_image_decode(S2M_Document *doc, const unsigned char *data, int len,
                      uint32_t **pixels, int *w, int *h);
+int s2m_image_decode_bg(S2M_Document *doc, const unsigned char *data, int len,
+                        uint32_t **pixels, int *w, int *h);
 int s2m_load_images(S2M_Document *doc, const char *base,
                     S2M_ImageLoader loader, void *user);
 extern int s2m_image_last_error;

@@ -22,6 +22,7 @@ typedef struct H5Ctx {
     S2M_Document *doc;
     S2M_Node *root;
     int failed;
+    int oom;
     char encoding[64];
 } H5Ctx;
 
@@ -30,11 +31,13 @@ static S2M_Node *h5_node(H5Ctx *c, S2M_NodeType type, uint16_t tag)
     S2M_Node *n;
     if (c->failed || c->doc->nodes >= H5_MAX_NODES) {
         c->failed = 1;
+        c->oom = 1;
         return NULL;
     }
     n = (S2M_Node *)s2m_arena_alloc(c->a, sizeof(S2M_Node));
     if (n == NULL) {
         c->failed = 1;
+        c->oom = 1;
         return NULL;
     }
     n->type = type;
@@ -510,6 +513,7 @@ int s2m_html5_parse(S2M_Document *doc, S2M_Arena *a,
     c.a = a;
     c.doc = doc;
     c.failed = 0;
+    c.oom = 0;
     c.encoding[0] = 0;
     c.root = NULL;
     for (attempt = 0; attempt < 2; ++attempt) {
@@ -537,8 +541,11 @@ int s2m_html5_parse(S2M_Document *doc, S2M_Arena *a,
         doc->title.len = 0;
         doc->root = NULL;
     }
-    if (err != HUBBUB_OK || c.failed || c.root == NULL || c.root->first == NULL)
+    if (err != HUBBUB_OK || c.failed || c.root == NULL || c.root->first == NULL) {
+        if (c.oom || err == HUBBUB_NOMEM)
+            doc->oom = 1;
         return -1;
+    }
     h5_collect(&c, c.root);
     return 0;
 }
@@ -546,8 +553,18 @@ int s2m_html5_parse(S2M_Document *doc, S2M_Arena *a,
 int s2m_html_parse(S2M_Document *doc, S2M_Arena *a,
                    const char *html, int len, const char *url)
 {
-    if (s2m_html5_parse(doc, a, html, len, url) == 0)
+    int rc;
+    if (s2m_html5_parse(doc, a, html, len, url) == 0) {
+        s2m_collect_forms(doc);
         return 0;
+    }
+    if (doc != NULL && doc->oom)
+        return -1;
     s2m_arena_reset(a);
-    return s2m_html_parse_legacy(doc, a, html, len, url);
+    rc = s2m_html_parse_legacy(doc, a, html, len, url);
+    if (rc == 0 && doc->oom)
+        rc = -1;
+    if (rc == 0)
+        s2m_collect_forms(doc);
+    return rc;
 }

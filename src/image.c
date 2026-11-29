@@ -9,8 +9,9 @@
 
 int s2m_image_last_error;
 
-int s2m_image_decode(S2M_Document *doc, const unsigned char *data, int len,
-                     uint32_t **pixels, int *w, int *h)
+static int image_decode_max(S2M_Document *doc, const unsigned char *data,
+                            int len, uint32_t **pixels, int *w, int *h,
+                            long long max_bytes)
 {
     int iw = 0, ih = 0, comp = 0;
     unsigned char *rgba;
@@ -32,7 +33,7 @@ int s2m_image_decode(S2M_Document *doc, const unsigned char *data, int len,
         return -1;
     }
     n = iw * ih;
-    if ((long long)n * 4 > 2 * 1024 * 1024) {
+    if ((long long)n * 4 > max_bytes) {
         s2m_image_last_error = 4;
         stbi_image_free(rgba);
         return -1;
@@ -58,6 +59,46 @@ int s2m_image_decode(S2M_Document *doc, const unsigned char *data, int len,
     return 0;
 }
 
+int s2m_image_decode(S2M_Document *doc, const unsigned char *data, int len,
+                     uint32_t **pixels, int *w, int *h)
+{
+    return image_decode_max(doc, data, len, pixels, w, h, 2 * 1024 * 1024);
+}
+
+int s2m_image_decode_bg(S2M_Document *doc, const unsigned char *data, int len,
+                        uint32_t **pixels, int *w, int *h)
+{
+    return image_decode_max(doc, data, len, pixels, w, h, 4 * 1024 * 1024);
+}
+
+static S2M_Node *find_tag_node(S2M_Node *n, uint16_t tag)
+{
+    S2M_Node *c;
+    if (n == NULL)
+        return NULL;
+    if (n->type == S2M_NODE_ELEM && n->tag == tag)
+        return n;
+    for (c = n->first; c != NULL; c = c->next) {
+        S2M_Node *r = find_tag_node(c, tag);
+        if (r != NULL)
+            return r;
+    }
+    return NULL;
+}
+
+static int count_image_tags(S2M_Node *n)
+{
+    int count = 0;
+    S2M_Node *c;
+    if (n == NULL)
+        return 0;
+    if (n->type == S2M_NODE_ELEM && n->tag == S2M_TAG_IMG)
+        count++;
+    for (c = n->first; c != NULL; c = c->next)
+        count += count_image_tags(c);
+    return count;
+}
+
 static void walk_images(S2M_Document *doc, S2M_Node *n, const char *base,
                         S2M_ImageLoader loader, void *user, int *count,
                         size_t *bytes)
@@ -68,7 +109,8 @@ static void walk_images(S2M_Document *doc, S2M_Node *n, const char *base,
     if (n->type == S2M_NODE_ELEM && n->tag == S2M_TAG_IMG &&
         n->img_pixels == NULL) {
         const char *src = s2m_attr_cstr(n, "src");
-        if (src != NULL && *src != 0 &&
+        if (*count < 4 && *bytes < 2 * 1024 * 1024 &&
+            src != NULL && *src != 0 &&
             strncasecmp(src, "data:", 5) != 0) {
             unsigned char *data = NULL;
             int len = 0;
@@ -105,8 +147,32 @@ int s2m_load_images(S2M_Document *doc, const char *base,
 {
     int count = 0;
     size_t bytes = 0;
+    S2M_Node *body;
     if (doc == NULL || doc->root == NULL)
         return -1;
+    if (count_image_tags(doc->root) > 64) {
+        doc->too_heavy = 1;
+        return 0;
+    }
+    body = find_tag_node(doc->root, S2M_TAG_BODY);
+    if (body != NULL && loader != NULL) {
+        const char *bg = s2m_attr_cstr(body, "background");
+        if (bg != NULL && *bg != 0 && strncasecmp(bg, "data:", 5) != 0) {
+            unsigned char *data = NULL;
+            int len = 0;
+            if (loader(bg, base != NULL ? base : "", &data, &len, user) == 0 &&
+                data != NULL && len > 0) {
+                uint32_t *px = NULL;
+                int iw = 0, ih = 0;
+                if (s2m_image_decode_bg(doc, data, len, &px, &iw, &ih) == 0) {
+                    doc->bg_pixels = px;
+                    doc->bg_w = iw;
+                    doc->bg_h = ih;
+                }
+            }
+            free(data);
+        }
+    }
     walk_images(doc, doc->root, base != NULL ? base : "", loader, user,
                 &count, &bytes);
     return count;

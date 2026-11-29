@@ -100,7 +100,30 @@ Resultado: la fila del espacio ya no queda inalcanzable.
 
 Resultado: `docs/screenshot-html5.png`; test en `s2m-tests`.
 
-### 5. CSS embebido y externo
+### 5. Guestbook y formularios
+
+1. Abrir `http://theoldnet.com/cgi-bin/guestbook`.
+2. Verificar fondo de estrellas, tabla blanca centrada, logo, campos y
+   botones.
+3. Tab o R3 al primer campo; escribir `test`; Tab al textarea; escribir
+   `hello`; Tab al botón.
+4. Verificar que los valores se ven en los campos y que el botón tiene
+   foco.
+5. Enter/Cruz: debe aparecer "Guestbook demo / no message was sent".
+6. Confirmar que no se hace ninguna petición POST.
+
+Resultado: `docs/screenshot-guestbook*.png`.
+
+### 6. Anti-congelado
+
+1. Abrir `http://theoldnet.com` (portada con 186 imágenes).
+2. La consola debe mostrar el modal "Cannot load this site / Not enough
+   PS2 memory..." en vez de congelarse.
+3. Cerrar con D-pad, mouse o Enter; la app vuelve a la start page.
+
+Resultado: `docs/screenshot-memory.png`.
+
+### 7. CSS embebido y externo
 
 1. `./build/host/s2m-host --chrome --ppm css.ppm corpus/css-test.html`
 2. Verificar h1 rojo centrado, párrafo azul/negrita, nota verde/itálica,
@@ -113,7 +136,7 @@ Resultado: `docs/screenshot-html5.png`; test en `s2m-tests`.
 
 Resultado: `docs/screenshot-css.png`.
 
-### 6. Mouse virtual
+### 8. Mouse virtual
 
 Requiere un pad analógico real o un gamepad SDL; con un pad mapeado a
 teclado las flechas analógicas no se mueven. Se validó con un gamepad
@@ -125,7 +148,11 @@ virtual uinput (Xbox 360) y PCSX2: stick izquierdo movió el cursor y A
 3. Cruz: click izquierdo.
 4. Presionar D-pad u otro botón: sale del modo y ejecuta su acción normal.
 
-### 7. Pestañas
+El click del mouse virtual se validó sobre el botón "Sign Guestbook" y el
+modal. El mouse USB real usa `ps2mouse.irx`; PCSX2 no enumeró su HID
+mouse en este entorno, así que la prueba en hardware queda pendiente.
+
+### 9. Pestañas
 
 1. Ctrl+T: aparece una segunda pestaña.
 2. Ctrl+L, escribir `example.com`, Enter.
@@ -134,7 +161,7 @@ virtual uinput (Xbox 360) y PCSX2: stick izquierdo movió el cursor y A
 
 Resultado: `docs/screenshot-tabs.png`.
 
-### 8. Cookies y redirects
+### 10. Cookies y redirects
 
 1. Ctrl+L, escribir `http://httpbin.org/cookies/set?s2m=on`, Enter.
 2. Esperar el 302 a `/cookies`.
@@ -142,7 +169,7 @@ Resultado: `docs/screenshot-tabs.png`.
 
 Resultado: `docs/screenshot-cookies.png`.
 
-### 9. Aspecto
+### 11. Aspecto
 
 1. Ctrl+O, Aspect, Cruz: pasa a 4:3.
 2. Verificar barras negras de 40 px y layout de 640.
@@ -150,14 +177,14 @@ Resultado: `docs/screenshot-cookies.png`.
 
 Resultado: `docs/screenshot-43.png`.
 
-### 10. Emoji
+### 12. Emoji
 
 1. Ctrl+L, `s2m://index`, Enter.
 2. Verificar el título del tab con 🎮, el H1 y la línea de emoji.
 
 Resultado: `docs/screenshot-emoji.png`.
 
-### 11. Proxy JS
+### 13. Proxy JS
 
 ```sh
 python3 proxy/s2m_proxy.py --selftest

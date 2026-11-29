@@ -175,6 +175,14 @@ y Exit. Se dibuja debajo del toolbar, con el ítem seleccionado resaltado.
 - Teclado: Ctrl+M, flechas, Enter, Escape.
 - Al navegar o abrir opciones, el menú se cierra.
 
+## Formularios y modales
+
+- Los campos de formulario se dibujan como cajas con foco azul.
+- Tab/R3/L3 recorren campos; Enter/Cruz activa el botón.
+- El botón de submit abre un modal de demo y no envía datos.
+- El modal de memoria/error se cierra con D-pad, mouse real/virtual,
+  Enter o clic.
+
 ## Rueda con stick derecho
 
 El stick analógico derecho funciona como rueda del mouse:

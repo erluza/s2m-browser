@@ -141,9 +141,18 @@ typedef struct {
 
 static S2M_Node *node_new(P *p, S2M_NodeType type, uint16_t tag)
 {
-    S2M_Node *n = (S2M_Node *)s2m_arena_alloc(p->a, sizeof(S2M_Node));
-    if (n == NULL)
+    S2M_Node *n;
+    if (p->doc->nodes >= 20000) {
+        p->doc->oom = 1;
+        p->pos = p->len;
         return NULL;
+    }
+    n = (S2M_Node *)s2m_arena_alloc(p->a, sizeof(S2M_Node));
+    if (n == NULL) {
+        p->doc->oom = 1;
+        p->pos = p->len;
+        return NULL;
+    }
     n->type = type;
     n->tag = tag;
     n->css_priv = NULL;
@@ -429,6 +438,14 @@ static int style_prop(S2M_Style *st, const char *name, int nlen,
             st->align = 0;
         return 1;
     }
+    if (nlen == 16 && strncasecmp(name, "background-color", 16) == 0) {
+        uint32_t c;
+        if (color_parse(val, vlen, &c)) {
+            st->bg = c;
+            st->bg_set = 1;
+        }
+        return 1;
+    }
     if (nlen == 5 && strncasecmp(name, "color", 5) == 0) {
         uint32_t c;
         if (color_parse(val, vlen, &c))
@@ -580,6 +597,14 @@ static void apply_attrs(S2M_Node *n)
     }
     if (s2m_attr(n, "hidden") != NULL)
         n->style.display_none = 1;
+    v = s2m_attr_cstr(n, "bgcolor");
+    if (v != NULL) {
+        uint32_t c;
+        if (color_parse(v, (int)strlen(v), &c)) {
+            n->style.bg = c;
+            n->style.bg_set = 1;
+        }
+    }
     if (n->tag == S2M_TAG_FONT) {
         v = s2m_attr_cstr(n, "color");
         if (v != NULL) {

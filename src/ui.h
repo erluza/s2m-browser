@@ -53,6 +53,8 @@ void s2m_ui_options_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
 void s2m_ui_cursor(uint32_t *fb, int w, int h, int x, int y);
 void s2m_ui_vk_draw(uint32_t *fb, int w, int h, int row, int col, int shift,
                     int dark, S2M_TextInput *field, S2M_UiHits *hits);
+void s2m_ui_modal_draw(uint32_t *fb, int w, int h, const char *title,
+                       const char *message, int dark);
 const char *s2m_vk_rows(int row);
 int s2m_vk_cols(void);
 

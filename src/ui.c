@@ -376,6 +376,13 @@ void s2m_ui_options_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
                     t.dim, 0, w - 24);
 }
 
+static int cursor_bit(const unsigned short *arrow, int row, int col)
+{
+    if (row < 0 || row >= 18 || col < 0 || col >= 16)
+        return 0;
+    return (arrow[row] & (0x8000u >> col)) != 0;
+}
+
 void s2m_ui_cursor(uint32_t *fb, int w, int h, int x, int y)
 {
     static const unsigned short arrow[18] = {
@@ -383,15 +390,30 @@ void s2m_ui_cursor(uint32_t *fb, int w, int h, int x, int y)
         0xFFFC, 0xFFFF, 0xFFC0, 0xFE00, 0xE600, 0xC300,
         0x8180, 0x0180, 0x0000, 0x0000, 0x0000, 0x0000
     };
-    int row, col;
-    for (row = 0; row < 18; ++row) {
-        for (col = 0; col < 16; ++col) {
-            if (arrow[row] & (0x8000u >> col)) {
-                int px = x + col, py = y + row;
-                if (px >= 0 && py >= 0 && px < w && py < h) {
+    int row, col, pass;
+    for (pass = 0; pass < 2; ++pass) {
+        for (row = 0; row < 18; ++row) {
+            for (col = 0; col < 16; ++col) {
+                int px, py;
+                if (!cursor_bit(arrow, row, col))
+                    continue;
+                px = x + col;
+                py = y + row;
+                if (px < 0 || py < 0 || px >= w || py >= h)
+                    continue;
+                if (pass == 0) {
+                    int dy, dx;
+                    for (dy = -1; dy <= 1; ++dy) {
+                        for (dx = -1; dx <= 1; ++dx) {
+                            int ox = px + dx, oy = py + dy;
+                            if (cursor_bit(arrow, row + dy, col + dx))
+                                continue;
+                            if (ox >= 0 && oy >= 0 && ox < w && oy < h)
+                                fb[oy * w + ox] = 0xFF000000u;
+                        }
+                    }
+                } else {
                     fb[py * w + px] = 0xFFFFFFFFu;
-                    if (col == 0 || row == 0)
-                        fb[py * w + px] = 0xFF000000u;
                 }
             }
         }
@@ -487,4 +509,44 @@ void s2m_ui_vk_draw(uint32_t *fb, int w, int h, int row, int col, int shift,
             x += aw[i] + gap;
         }
     }
+}
+
+void s2m_ui_modal_draw(uint32_t *fb, int w, int h, const char *title,
+                       const char *message, int dark)
+{
+    Theme t = theme_for(dark);
+    int mw = w - 64;
+    int mh = 158;
+    int mx, my;
+    if (mw > 460)
+        mw = 460;
+    if (mw < 280)
+        mw = w - 24;
+    mx = (w - mw) / 2;
+    my = (h - mh) / 2;
+    {
+        int y;
+        for (y = S2M_CHROME_H; y < h; ++y) {
+            int x;
+            for (x = 0; x < w; ++x) {
+                uint32_t c = fb[y * w + x];
+                int r = (int)((c >> 16) & 0xFF) * 42 / 100;
+                int g = (int)((c >> 8) & 0xFF) * 42 / 100;
+                int b = (int)(c & 0xFF) * 42 / 100;
+                fb[y * w + x] = 0xFF000000u |
+                                ((uint32_t)r << 16) |
+                                ((uint32_t)g << 8) | (uint32_t)b;
+            }
+        }
+    }
+    round_rect(fb, w, h, mx, my, mw, mh, 10, t.border);
+    round_rect(fb, w, h, mx + 1, my + 1, mw - 2, mh - 2, 9, t.panel);
+    s2m_ui_text(fb, w, h, mx + 20, my + 16, title, t.text, 1, mw - 40);
+    s2m_ui_text(fb, w, h, mx + 20, my + 46, message, t.dim, 0, mw - 40);
+    s2m_ui_text(fb, w, h, mx + 20, my + 68,
+                "Press X / Enter or click OK", t.dim, 0, mw - 40);
+    round_rect(fb, w, h, mx + mw / 2 - 42, my + mh - 46, 84, 28, 6,
+               t.blue);
+    s2m_ui_text(fb, w, h, mx + mw / 2 - 12, my + mh - 39, "OK",
+                0xFF101010u, 1, 40);
 }

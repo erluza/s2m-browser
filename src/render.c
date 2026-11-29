@@ -116,7 +116,7 @@ static void draw_run(uint32_t *fb, int fbw, int fbh, const S2M_Run *r,
     int i = 0, scale = r->scale > 1 ? 2 : 1;
     const unsigned char (*font)[16][8] = r->bold ? s2m_font_bold : s2m_font_regular;
     int top = r->y - scroll;
-    uint32_t color = theme_color(r->color, dark);
+    uint32_t color = r->on_light ? r->color : theme_color(r->color, dark);
     int pen = r->x;
     if (top + S2M_CELL_H * scale < 0 || top > fbh)
         return;
@@ -174,6 +174,56 @@ static void draw_run(uint32_t *fb, int fbw, int fbh, const S2M_Run *r,
     }
 }
 
+static void draw_field(uint32_t *fb, int fbw, int fbh, const S2M_FieldRect *f,
+                       int scroll, int active)
+{
+    int y = f->y - scroll;
+    uint32_t border = active ? 0xFF1A73E8u : 0xFF606060u;
+    char buf[128];
+    int i, n;
+    if (y + f->h < 0 || y > fbh)
+        return;
+    if (f->type == S2M_FIELD_CHECKBOX || f->type == S2M_FIELD_RADIO) {
+        fill(fb, fbw, fbh, f->x, y, f->w, f->h, 0xFFFFFFFFu);
+        fill(fb, fbw, fbh, f->x, y, f->w, 1, border);
+        fill(fb, fbw, fbh, f->x, y + f->h - 1, f->w, 1, border);
+        fill(fb, fbw, fbh, f->x, y, 1, f->h, border);
+        fill(fb, fbw, fbh, f->x + f->w - 1, y, 1, f->h, border);
+        if (f->checked)
+            s2m_draw_text(fb, fbw, fbh, f->x + 3, y + 2, "x", 0xFF000000u);
+        return;
+    }
+    fill(fb, fbw, fbh, f->x, y, f->w, f->h,
+         f->type == S2M_FIELD_BUTTON ? 0xFFE0E0E0u : 0xFFFFFFFFu);
+    fill(fb, fbw, fbh, f->x, y, f->w, 1, border);
+    fill(fb, fbw, fbh, f->x, y + f->h - 1, f->w, 1, border);
+    fill(fb, fbw, fbh, f->x, y, 1, f->h, border);
+    fill(fb, fbw, fbh, f->x + f->w - 1, y, 1, f->h, border);
+    if (f->type == S2M_FIELD_BUTTON) {
+        n = f->text.len;
+        if (n > (f->w - 8) / 8)
+            n = (f->w - 8) / 8;
+        for (i = 0; i < n; ++i)
+            buf[i] = f->text.p[i];
+        buf[n] = 0;
+        s2m_draw_text(fb, fbw, fbh, f->x + (f->w - n * 8) / 2, y + 3,
+                      buf, 0xFF000000u);
+        return;
+    }
+    if (f->text.len == 0) {
+        const char *ph = f->type == S2M_FIELD_TEXTAREA ? "Message" : "Text";
+        s2m_draw_text(fb, fbw, fbh, f->x + 4, y + 3, ph, 0xFF808080u);
+        return;
+    }
+    n = f->text.len;
+    if (n > (f->w - 8) / 8)
+        n = (f->w - 8) / 8;
+    for (i = 0; i < n; ++i)
+        buf[i] = (f->type == S2M_FIELD_PASSWORD) ? '*' : f->text.p[i];
+    buf[n] = 0;
+    s2m_draw_text(fb, fbw, fbh, f->x + 4, y + 3, buf, 0xFF000000u);
+}
+
 void s2m_render_theme(const S2M_Layout *l, uint32_t *fb, int fbw, int fbh,
                       int scroll, int selected_link, int dark, uint32_t bg)
 {
@@ -182,11 +232,20 @@ void s2m_render_theme(const S2M_Layout *l, uint32_t *fb, int fbw, int fbh,
     uint32_t scroll_bg = dark ? 0xFF292A2Du : COL_SCROLL_BG;
     uint32_t sel = dark ? 0xFF8AB4F8u : COL_SEL;
     fill(fb, fbw, fbh, 0, 0, fbw, fbh, bg);
+    if (l->bg_pixels != NULL && l->bg_w > 0 && l->bg_h > 0) {
+        int bx, by;
+        for (by = 0; by < fbh; by += l->bg_h)
+            for (bx = 0; bx < fbw; bx += l->bg_w)
+                s2m_blit_image(fb, fbw, fbh, bx, by, l->bg_w, l->bg_h,
+                               l->bg_pixels, l->bg_w, l->bg_h);
+    }
     for (i = 0; i < l->nrects; ++i) {
         const S2M_Rect *r = &l->rects[i];
         int y = r->y - scroll;
-        uint32_t c = theme_color(r->color, dark);
-        if (r->kind == 0) {
+        uint32_t c = r->on_light ? r->color : theme_color(r->color, dark);
+        if (r->kind == 2) {
+            fill(fb, fbw, fbh, r->x, y, r->w, r->h, c);
+        } else if (r->kind == 0) {
             fill(fb, fbw, fbh, r->x, y, r->w, r->h > 0 ? r->h : 1, c);
         } else {
             fill(fb, fbw, fbh, r->x, y, r->w, 1, c);
@@ -197,6 +256,9 @@ void s2m_render_theme(const S2M_Layout *l, uint32_t *fb, int fbw, int fbh,
     }
     for (i = 0; i < l->nimages; ++i)
         draw_image(fb, fbw, fbh, &l->images[i], scroll);
+    for (i = 0; i < l->nfields; ++i)
+        draw_field(fb, fbw, fbh, &l->fields[i], scroll,
+                   i == l->active_field);
     for (i = 0; i < l->nruns; ++i)
         draw_run(fb, fbw, fbh, &l->runs[i], scroll, dark);
     if (selected_link >= 0 && selected_link < l->nlinks) {
