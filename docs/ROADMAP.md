@@ -10,17 +10,16 @@ Sin fechas: cada hito termina con un artefacto ejecutable y una medición.
 - Chrome oscuro con pestaña, toolbar, omnibox, estrella y menú.
 - Historial atrás/adelante, recarga y marcador.
 - Host `s2m-host` con dump y PPM.
-- ELF de PS2 con gsKit, pad y páginas embebidas.
+- ELF de PS2 con gsKit, pad, páginas embebidas y HTTP sobre IPv4.
+- DHCP, DNS con fallback 1.1.1.1, L2 para cargar `url.txt`, imágenes
+  remotas y timeout de conexión.
 
 ## Siguiente
 
-### Red en PS2
+### Red y proxy
 
-- Integrar `ps2ip`/SMAP con el mismo contrato de `Ps2Network` de OptiCraft:
-  init perezoso, mutex, IRX tolerantes y DHCP persistente.
-- Cliente HTTP/1.1 con timeouts acotados, `Content-Length`, `chunked` y
-  tope de bytes.
-- Cargar páginas desde `http://` y desde el proxy.
+- Redirecciones HTTP y cookies en PS2.
+- TLS en el proxy; la consola sigue hablando HTTP en LAN.
 - Medir: página local < 5 s, heap EE < 10 MB, sin bloquear el frame loop.
 
 ### Proxy S2M

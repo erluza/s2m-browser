@@ -39,3 +39,10 @@ Se usa para decodificar PNG, JPEG, GIF y BMP en el host y en la PS2.
 UC Browser Java 9.4.1 es propiedad de UC Mobile. S2M Browser no incluye ni
 redistribuye su bytecode. El análisis de `docs/ucbrowser-java-941.md` es
 clean-room: describe comportamiento observado y decisiones de diseño.
+
+## ps2sdk (IRX de red)
+
+S2M Browser embebe `ps2dev9.irx`, `netman.irx` y `smap.irx` generados desde
+ps2sdk (ps2dev). Licencia Academic Free License 2.0.
+Texto completo: `assets/PS2SDK-LICENSE.txt`.
+https://github.com/ps2dev/ps2sdk

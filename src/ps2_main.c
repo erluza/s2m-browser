@@ -14,6 +14,7 @@
 #include "s2m.h"
 #include "demo_pages.h"
 #include "demo_images.h"
+#include "ps2_net.h"
 
 #define SCR_W 640
 #define SCR_H 448
@@ -36,7 +37,13 @@ typedef struct {
 static Page g_pages[] = {
     {"s2m://index", s2m_demo_index, 0},
     {"s2m://article", s2m_demo_article, 0},
+    {"", NULL, 0},
 };
+
+static char g_start_url[512];
+static char g_remote_url[512];
+static GSGLOBAL *g_gs;
+static GSTEXTURE g_tex;
 
 static int g_page_index;
 static int g_scroll;
@@ -46,6 +53,8 @@ static char g_note[160];
 static int g_hist[16] = {0};
 static int g_hist_n = 1;
 static int g_hist_pos = 0;
+
+static void load_remote_url(const char *url);
 
 static int contains_ci(const char *hay, const char *needle)
 {
@@ -109,6 +118,52 @@ static int read_whole(const char *path, unsigned char **out, int *len)
     return 0;
 }
 
+static char g_ext_url[256];
+
+static void try_external_index(void)
+{
+    static const char *paths[] = {
+        "host:corpus/index.html", "host:index.html",
+        "mass:/S2M/index.html", "mass:/index.html"
+    };
+    size_t i;
+    for (i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
+        unsigned char *buf = NULL;
+        int len = 0;
+        if (read_whole(paths[i], &buf, &len) == 0) {
+            snprintf(g_ext_url, sizeof(g_ext_url), "file://%s", paths[i]);
+            g_pages[0].data = buf;
+            g_pages[0].len = len;
+            g_pages[0].url = g_ext_url;
+            return;
+        }
+    }
+}
+
+static void load_url_config(void)
+{
+    static const char *paths[] = {
+        "host:corpus/url.txt", "host:url.txt",
+        "mass:/S2M/url.txt", "mass:/url.txt"
+    };
+    size_t i;
+    for (i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
+        unsigned char *buf = NULL;
+        int len = 0;
+        if (read_whole(paths[i], &buf, &len) == 0) {
+            int n = 0;
+            while (n < len && n < 511 && buf[n] != 13 && buf[n] != 10)
+                n++;
+            if (n > 7 && strncmp((char *)buf, "http://", 7) == 0) {
+                memcpy(g_start_url, buf, (size_t)n);
+                g_start_url[n] = 0;
+            }
+            free(buf);
+            return;
+        }
+    }
+}
+
 static int ps2_image_loader(const char *src, const char *base,
                             unsigned char **data, int *len, void *user)
 {
@@ -117,10 +172,32 @@ static int ps2_image_loader(const char *src, const char *base,
     };
     char path[512];
     size_t i;
-    (void)base;
     (void)user;
     if (src == NULL)
         return -1;
+    {
+        char url[1024];
+        url[0] = 0;
+        if (strncmp(src, "http://", 7) == 0) {
+            snprintf(url, sizeof(url), "%s", src);
+        } else if (base != NULL && strncmp(base, "http://", 7) == 0) {
+            s2m_url_join(base, src, url, (int)sizeof(url));
+        }
+        if (url[0] != 0) {
+            unsigned char *buf = NULL;
+            int n = 0;
+            char err[128];
+            char final[512];
+            if (s2m_ps2_net_init(err, (int)sizeof(err)) == 0 &&
+                s2m_ps2_http_get(url, &buf, &n, final, (int)sizeof(final),
+                                 err, (int)sizeof(err)) >= 0 &&
+                buf != NULL) {
+                *data = buf;
+                *len = n;
+                return 0;
+            }
+        }
+    }
     if (strstr(src, "s2m-icon") != NULL) {
         unsigned char *buf = (unsigned char *)malloc((size_t)s2m_demo_icon_len);
         if (buf == NULL)
@@ -239,6 +316,17 @@ static void open_link(void)
     href = g_layout.links[g_selected].href.p;
     if (href == NULL)
         return;
+    if (g_page_index == 2) {
+        char abs[1024];
+        if (strncmp(href, "http://", 7) == 0)
+            snprintf(abs, sizeof(abs), "%s", href);
+        else if (s2m_url_join(g_remote_url, href, abs, (int)sizeof(abs)) != 0) {
+            snprintf(g_note, sizeof(g_note), "URL invalida");
+            return;
+        }
+        load_remote_url(abs);
+        return;
+    }
     if (contains_ci(href, "article"))
         navigate(1, 1);
     else if (contains_ci(href, "index"))
@@ -283,10 +371,57 @@ static void compose(void)
     }
 }
 
+static void present(void)
+{
+    compose();
+    gsKit_texture_send_inline(g_gs, (u32 *)g_fb, SCR_W, SCR_H, g_tex.Vram,
+                              GS_PSM_CT32, SCR_W / 64, 0);
+    gsKit_clear(g_gs, GS_SETREG_RGBAQ(0, 0, 0, 0, 0));
+    gsKit_prim_sprite_texture(g_gs, &g_tex, 0, 0, 0, 0, SCR_W, SCR_H,
+                              SCR_W, SCR_H, 1, 0x80808080);
+    gsKit_queue_exec(g_gs);
+    gsKit_sync_flip(g_gs);
+}
+
+static void load_remote_url(const char *url)
+{
+    unsigned char *data = NULL;
+    int len = 0;
+    char final[512];
+    char err[160];
+    int status;
+    if (url == NULL || url[0] == 0) {
+        snprintf(g_note, sizeof(g_note), "sin URL");
+        return;
+    }
+    snprintf(g_note, sizeof(g_note), "Conectando...");
+    present();
+    if (s2m_ps2_net_init(err, (int)sizeof(err)) != 0) {
+        snprintf(g_note, sizeof(g_note), "Red: %.110s", err);
+        return;
+    }
+    status = s2m_ps2_http_get(url, &data, &len, final, (int)sizeof(final),
+                              err, (int)sizeof(err));
+    if (status < 0 || data == NULL) {
+        free(data);
+        snprintf(g_note, sizeof(g_note), "HTTP: %.110s", err);
+        return;
+    }
+    if (status >= 300 && status < 400) {
+        free(data);
+        snprintf(g_note, sizeof(g_note), "HTTP %d", status);
+        return;
+    }
+    free((void *)g_pages[2].data);
+    g_pages[2].data = data;
+    g_pages[2].len = len;
+    snprintf(g_remote_url, sizeof(g_remote_url), "%s", final);
+    g_pages[2].url = g_remote_url;
+    navigate(2, 1);
+}
+
 int main(int argc, char **argv)
 {
-    GSGLOBAL *gs;
-    GSTEXTURE tex;
     struct padButtonStatus pad;
     unsigned short prev = 0;
     int dirty = 1;
@@ -300,45 +435,47 @@ int main(int argc, char **argv)
 
     SifInitRpc(0);
     s2m_arena_init(&g_arena, g_arena_mem, sizeof(g_arena_mem));
+    load_url_config();
+    try_external_index();
 
-    gs = gsKit_init_global();
-    gs->Mode = GS_MODE_NTSC;
-    gs->Interlace = GS_INTERLACED;
-    gs->Field = GS_FIELD;
-    gs->Width = SCR_W;
-    gs->Height = SCR_H;
-    gs->PSM = GS_PSM_CT32;
-    gs->PSMZ = GS_PSMZ_32;
-    gs->DoubleBuffering = GS_SETTING_OFF;
-    gs->ZBuffering = GS_SETTING_OFF;
-    gs->PrimAlphaEnable = GS_SETTING_OFF;
+    g_gs = gsKit_init_global();
+    g_gs->Mode = GS_MODE_NTSC;
+    g_gs->Interlace = GS_INTERLACED;
+    g_gs->Field = GS_FIELD;
+    g_gs->Width = SCR_W;
+    g_gs->Height = SCR_H;
+    g_gs->PSM = GS_PSM_CT32;
+    g_gs->PSMZ = GS_PSMZ_32;
+    g_gs->DoubleBuffering = GS_SETTING_OFF;
+    g_gs->ZBuffering = GS_SETTING_OFF;
+    g_gs->PrimAlphaEnable = GS_SETTING_OFF;
     dmaKit_init(D_CTRL_RELE_OFF, D_CTRL_MFD_OFF, D_CTRL_STS_UNSPEC,
                 D_CTRL_STD_OFF, D_CTRL_RCYC_8, 0);
     dmaKit_chan_init(DMA_CHANNEL_GIF);
-    gsKit_init_screen(gs);
-    gsKit_mode_switch(gs, GS_ONESHOT);
-    gsKit_clear(gs, GS_SETREG_RGBAQ(0, 0, 0, 0, 0));
-    gsKit_queue_exec(gs);
-    gsKit_sync_flip(gs);
+    gsKit_init_screen(g_gs);
+    gsKit_mode_switch(g_gs, GS_ONESHOT);
+    gsKit_clear(g_gs, GS_SETREG_RGBAQ(0, 0, 0, 0, 0));
+    gsKit_queue_exec(g_gs);
+    gsKit_sync_flip(g_gs);
 
     prepare_page(0);
     finish_page();
 
-    memset(&tex, 0, sizeof(tex));
-    tex.Width = SCR_W;
-    tex.Height = SCR_H;
-    tex.PSM = GS_PSM_CT32;
-    tex.Filter = GS_FILTER_NEAREST;
-    tex.Mem = (u32 *)g_fb;
-    tex.TBW = SCR_W / 64;
-    tex.Vram = gsKit_vram_alloc(gs, gsKit_texture_size(SCR_W, SCR_H,
+    memset(&g_tex, 0, sizeof(g_tex));
+    g_tex.Width = SCR_W;
+    g_tex.Height = SCR_H;
+    g_tex.PSM = GS_PSM_CT32;
+    g_tex.Filter = GS_FILTER_NEAREST;
+    g_tex.Mem = (u32 *)g_fb;
+    g_tex.TBW = SCR_W / 64;
+    g_tex.Vram = gsKit_vram_alloc(g_gs, gsKit_texture_size(SCR_W, SCR_H,
                                                        GS_PSM_CT32),
                                 GSKIT_ALLOC_USERBUFFER);
-    if (tex.Vram == 0) {
+    if (g_tex.Vram == 0) {
         for (;;) {
-            gsKit_clear(gs, GS_SETREG_RGBAQ(0xFF, 0x00, 0x00, 0x80, 0));
-            gsKit_queue_exec(gs);
-            gsKit_sync_flip(gs);
+            gsKit_clear(g_gs, GS_SETREG_RGBAQ(0xFF, 0x00, 0x00, 0x80, 0));
+            gsKit_queue_exec(g_gs);
+            gsKit_sync_flip(g_gs);
             DelayThread(16000);
         }
     }
@@ -364,23 +501,23 @@ int main(int argc, char **argv)
             if (pressed & PAD_SQUARE) { go_forward(); dirty = 1; }
             if (pressed & PAD_CIRCLE) { reload_page(); dirty = 1; }
             if (pressed & PAD_SELECT) { g_starred = !g_starred; dirty = 1; }
+            if (pressed & PAD_L2) {
+                if (g_start_url[0] != 0)
+                    load_remote_url(g_start_url);
+                else
+                    snprintf(g_note, sizeof(g_note), "falta host:corpus/url.txt");
+                dirty = 1;
+            }
             if (pressed & PAD_START) running = 0;
         }
         if (dirty) {
-            compose();
-            gsKit_texture_send_inline(gs, (u32 *)g_fb, SCR_W, SCR_H, tex.Vram,
-                                      GS_PSM_CT32, SCR_W / 64, 0);
-            gsKit_clear(gs, GS_SETREG_RGBAQ(0, 0, 0, 0, 0));
-            gsKit_prim_sprite_texture(gs, &tex, 0, 0, 0, 0, SCR_W, SCR_H,
-                                      SCR_W, SCR_H, 1, 0x80808080);
-            gsKit_queue_exec(gs);
-            gsKit_sync_flip(gs);
+            present();
             dirty = 0;
         }
         DelayThread(16000);
     }
 
     padPortClose(0, 0);
-    gsKit_deinit_global(gs);
+    gsKit_deinit_global(g_gs);
     return 0;
 }

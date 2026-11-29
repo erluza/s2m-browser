@@ -81,6 +81,21 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
 - El bucle usa `DelayThread(16000)`; `SleepThread()` sin evento dejaba el
   hilo dormido y el pad sin leer.
 
+## Red PS2
+
+- Los IRX `ps2dev9`, `netman` y `smap` van embebidos en `src/ps2_irx.h`
+  (38 KB, alineados a 64 bytes; sin alineación, `SifExecModuleBuffer` se
+  cuelga).
+- `s2m_ps2_net_init`: carga módulos, `NetManInit`, `ps2ipInit`, DHCP.
+  No resetea el IOP, así que el pad y el GS siguen vivos.
+- DNS: primero el del DHCP; si falla, se reintenta con 1.1.1.1.
+- HTTP/1.1: `connect` no bloqueante con `select` de 5 s, lectura con
+  `select` de 8 s, tope de 1 MB, `Content-Length` y `chunked`.
+- `url.txt` en `host:corpus/` o `mass:/S2M/`; L2 dispara la carga.
+- Las imágenes remotas se piden con el mismo cliente; las locales siguen
+  saliendo de hostfs/mass/mc.
+- Sin TLS, cookies ni redirecciones en la consola.
+
 ## Host
 
 - `s2m-host` acepta archivo o `http://`.
