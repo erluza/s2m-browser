@@ -275,6 +275,8 @@ static void release_remote(void);
 static void menu_action(int idx);
 static void vk_close(void);
 static void sync_form_edit(void);
+static void form_activate(int index);
+static void confirm_form_field(void);
 static void tab_save(void);
 static void set_start_page(void);
 
@@ -758,8 +760,18 @@ static void vk_press(int index)
             submit_url();
         else if (g_opt_field != 0)
             options_save_field();
-        else if (g_vk_target == &g_form_edit)
+        else if (g_vk_target == &g_form_edit) {
             sync_form_edit();
+            if (g_form_field >= 0) {
+                S2M_FormField *f = &g_doc.forms[g_form_field];
+                if (f->type == S2M_FIELD_TEXT ||
+                    f->type == S2M_FIELD_PASSWORD) {
+                    vk_close();
+                    confirm_form_field();
+                    return;
+                }
+            }
+        }
         vk_close();
     } else if (index == S2M_VK_CLOSE) {
         vk_close();
@@ -1185,6 +1197,20 @@ static void form_activate(int index)
     focus_form_field(index, 1);
 }
 
+static void confirm_form_field(void)
+{
+    S2M_FormField *f;
+    int bi;
+    if (g_form_field < 0 || g_form_field >= g_doc.n_forms)
+        return;
+    f = &g_doc.forms[g_form_field];
+    if (f->type != S2M_FIELD_TEXT && f->type != S2M_FIELD_PASSWORD)
+        return;
+    bi = form_submit_button(form_ancestor(f->node));
+    if (bi >= 0)
+        form_activate(bi);
+}
+
 static void focus_next_form(int dir)
 {
     int n = g_doc.n_forms;
@@ -1521,8 +1547,18 @@ static void handle_key(S2M_InputEvent *e)
                     submit_url();
                 else if (g_opt_field != 0)
                     options_save_field();
-                else if (g_vk_target == &g_form_edit)
+                else if (g_vk_target == &g_form_edit) {
                     sync_form_edit();
+                    if (g_form_field >= 0) {
+                        S2M_FormField *f = &g_doc.forms[g_form_field];
+                        if (f->type == S2M_FIELD_TEXT ||
+                            f->type == S2M_FIELD_PASSWORD) {
+                            vk_close();
+                            confirm_form_field();
+                            return;
+                        }
+                    }
+                }
                 vk_close();
                 return;
             }
