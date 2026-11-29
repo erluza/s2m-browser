@@ -46,3 +46,10 @@ S2M Browser embebe `ps2dev9.irx`, `netman.irx` y `smap.irx` generados desde
 ps2sdk (ps2dev). Licencia Academic Free License 2.0.
 Texto completo: `assets/PS2SDK-LICENSE.txt`.
 https://github.com/ps2dev/ps2sdk
+
+## OptiCraft Heritage
+
+El diseño de entrada USB (carga de `usbd`/`ps2kbd`/`ps2mouse`, mapa HID,
+repetición y degradación a pad) y la semántica del editor de texto están
+inspirados en OptiCraft Heritage (MIT). No se copió el motor del juego ni
+su UI. https://github.com/erluza/ocheritage

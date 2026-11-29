@@ -71,10 +71,41 @@ La página sigue usando la fuente monoespaciada 8x16.
 - `link_url`: muestra la burbuja inferior izquierda, como Chrome al pasar
   el mouse por un enlace.
 
+## Omnibox editable
+
+Cuando la omnibox tiene foco:
+
+- borde azul y caret visible;
+- texto editable con `S2M_TextInput` (cursor, selección, Ctrl+A/C/V/X,
+  Home/End, Backspace/Delete);
+- Enter o Cruz envía; Escape cancela;
+- clic dentro del campo mueve el cursor;
+- clic en la página o en otro control quita el foco.
+
+El foco se toma con clic, **L2** o **Ctrl+L**. Al enviar:
+
+- `dominio.tld` se normaliza a `http://dominio.tld`;
+- `http://` navega;
+- `https://` informa que necesita proxy;
+- esquemas desconocidos se rechazan.
+
+## Index y opciones
+
+- El index nativo usa el logo, una pill de dirección y hasta tres
+  bookmarks; se navega con D-pad/Cruz, teclado o mouse.
+- Options se abre con **Select**, clic en el menú o **Ctrl+O**.
+- Pestañas: Settings, Bookmarks, History, About. L1/R1 o Tab cambian.
+- Settings expone toggles y campos editables; Bookmarks permite agregar,
+  abrir y borrar; History abre y limpia; About muestra red, storage y
+  conteos reales.
+
 ## Previsualizar sin PS2
 
 ```sh
 ./build/host/s2m-host --chrome --select 0 --ppm chrome.ppm corpus/index.html
+./build/host/s2m-host --ui start --ppm start.ppm
+./build/host/s2m-host --ui options --ppm options.ppm
+./build/host/s2m-host --ui loading --ppm loading.ppm
 ```
 
 `--select 0` elige el primer enlace para ver la burbuja y el recuadro de

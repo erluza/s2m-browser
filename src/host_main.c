@@ -1,4 +1,6 @@
 #include "s2m.h"
+#include "settings.h"
+#include "ui.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -115,7 +117,8 @@ static void usage(const char *argv0)
             "  --scroll N      first visible line in pixels (default 0)\n"
             "  --select N      highlight link N\n"
             "  --print         print layout to stdout\n"
-            "  --chrome        draw the Chrome-like tab strip and toolbar\n",
+            "  --chrome        draw the Chrome-like tab strip and toolbar\n"
+            "  --ui MODE       preview start|options|loading (needs --ppm)\n",
             argv0);
 }
 
@@ -127,6 +130,7 @@ int main(int argc, char **argv)
     int width = 640, height = 448, scroll = 0, selected = -1;
     int do_print = 0;
     int chrome = 0;
+    const char *ui_mode = NULL;
     int i;
     char *html = NULL;
     int html_len = 0;
@@ -158,6 +162,8 @@ int main(int argc, char **argv)
             do_print = 1;
         } else if (strcmp(argv[i], "--chrome") == 0) {
             chrome = 1;
+        } else if (strcmp(argv[i], "--ui") == 0 && i + 1 < argc) {
+            ui_mode = argv[++i];
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
             usage(argv[0]);
             return 0;
@@ -167,6 +173,71 @@ int main(int argc, char **argv)
         } else {
             input = argv[i];
         }
+    }
+    if (ui_mode != NULL) {
+        S2M_Profile p;
+        S2M_Image logo;
+        uint32_t *fb;
+        S2M_ChromeState st;
+        S2M_UiHits hits;
+        static unsigned char logo_arena_mem[128 * 1024];
+        S2M_Arena la;
+        S2M_Document ld;
+        uint32_t *lpx = NULL;
+        int lw = 0, lh = 0;
+        int ph = height - S2M_CHROME_H;
+        memset(&logo, 0, sizeof(logo));
+        s2m_arena_init(&la, logo_arena_mem, sizeof(logo_arena_mem));
+        memset(&ld, 0, sizeof(ld));
+        ld.arena = &la;
+        {
+            int n = 0;
+            char *raw = read_file("corpus/s2m-logo.png", &n);
+            if (raw != NULL) {
+                if (s2m_image_decode(&ld, (unsigned char *)raw, n,
+                                     &lpx, &lw, &lh) == 0) {
+                    logo.pixels = lpx;
+                    logo.sw = lw;
+                    logo.sh = lh;
+                }
+                free(raw);
+            }
+        }
+        s2m_profile_init(&p);
+        s2m_profile_bookmark_add(&p, "CERN - The first website", "http://info.cern.ch/");
+        s2m_profile_bookmark_add(&p, "Example Domain", "http://example.com/");
+        s2m_profile_bookmark_add(&p, "S2M index", "s2m://index");
+        fb = (uint32_t *)malloc((size_t)width * (size_t)height * 4);
+        if (fb == NULL)
+            return 1;
+        memset(&st, 0, sizeof(st));
+        st.tab_title = "New Tab";
+        st.url = "s2m://start";
+        st.can_back = 1;
+        if (strcmp(ui_mode, "loading") == 0) {
+            s2m_ui_loading_draw(fb, width, height, 62, "Starting network",
+                                "DHCP, link and DNS", &logo);
+        } else if (strcmp(ui_mode, "options") == 0) {
+            S2M_TextInput home, proxy;
+            s2m_text_init(&home, p.settings.home);
+            s2m_text_init(&proxy, p.settings.proxy);
+            s2m_ui_options_draw(fb, width, height, &p, S2M_OPT_SETTINGS, 0, 0, 0,
+                                &home, &proxy, "192.0.2.100 gw 192.168.0.1",
+                                NULL, 1, &hits);
+            st.tab_title = "Options";
+            st.url = "s2m://options";
+            s2m_chrome_draw(fb, width, height, &st);
+        } else {
+            s2m_ui_start_draw(fb, width, height, &p, &logo, 0, 1, NULL, &hits);
+            s2m_chrome_draw(fb, width, height, &st);
+        }
+        (void)ph;
+        if (s2m_write_ppm(ppm_path != NULL ? ppm_path : "ui.ppm", fb, width,
+                          height) != 0)
+            return 1;
+        printf("ui: %s %dx%d\n", ui_mode, width, height);
+        free(fb);
+        return 0;
     }
     if (input == NULL) {
         usage(argv[0]);

@@ -1,6 +1,7 @@
 #include "s2m.h"
 #include "icons.h"
 #include "ui_font.h"
+#include "textinput.h"
 
 #include <string.h>
 
@@ -63,6 +64,80 @@ static int ui_index(unsigned char c)
     if (c >= 160)
         return 95 + (c - 160);
     return -1;
+}
+
+static int font_width(int idx, int bold)
+{
+    return (bold ? s2m_ui_bold : s2m_ui_regular)[idx].w;
+}
+
+static unsigned short font_rows(int idx, int bold, int row)
+{
+    return (bold ? s2m_ui_bold : s2m_ui_regular)[idx].rows[row];
+}
+
+int s2m_ui_char_width(unsigned char ch, int bold)
+{
+    const S2M_UiGlyph *font = bold ? s2m_ui_bold : s2m_ui_regular;
+    int idx = ui_index(ch);
+    return idx >= 0 ? font[idx].w : 0;
+}
+
+void s2m_ui_glyph(uint32_t *fb, int fbw, int fbh, int x, int y,
+                  unsigned char ch, uint32_t color, int bold)
+{
+    const S2M_UiGlyph *font = bold ? s2m_ui_bold : s2m_ui_regular;
+    int idx = ui_index(ch);
+    int row, col;
+    if (idx < 0)
+        return;
+    for (row = 0; row < 16; ++row) {
+        unsigned short bits = font[idx].rows[row];
+        for (col = 0; col < 16; ++col) {
+            if (bits & (1 << col)) {
+                int px = x + col, py = y + row;
+                if (px >= 0 && py >= 0 && px < fbw && py < fbh)
+                    fb[py * fbw + px] = color;
+            }
+        }
+    }
+}
+
+int s2m_ui_text_scaled(uint32_t *fb, int fbw, int fbh, int x, int y,
+                       const char *text, uint32_t color, int bold, int scale,
+                       int max_w)
+{
+    int x0 = x;
+    if (scale < 1)
+        scale = 1;
+    while (text != NULL && *text) {
+        int idx = ui_index((unsigned char)*text);
+        int adv, row, col, sy, sx;
+        if (idx < 0) {
+            text++;
+            continue;
+        }
+        adv = font_width(idx, bold) * scale;
+        if (max_w > 0 && x - x0 + adv > max_w)
+            break;
+        for (row = 0; row < 16; ++row) {
+            unsigned short bits = font_rows(idx, bold, row);
+            for (col = 0; col < 16; ++col) {
+                if (bits & (1 << col)) {
+                    int px = x + col * scale;
+                    int py = y + row * scale;
+                    for (sy = 0; sy < scale; ++sy)
+                        for (sx = 0; sx < scale; ++sx)
+                            if (px + sx >= 0 && py + sy >= 0 &&
+                                px + sx < fbw && py + sy < fbh)
+                                fb[(py + sy) * fbw + px + sx] = color;
+                }
+            }
+        }
+        x += adv;
+        text++;
+    }
+    return x;
 }
 
 int s2m_ui_text_width(const char *text, int bold)
@@ -192,14 +267,19 @@ void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st)
                   st->loading ? C_BLUE : C_TEXT);
 
     /* Omnibox pill. */
-    fill_round(fb, w, h, 96, toolbar_y + 6, 496, 28, 14, C_BORDER);
+    fill_round(fb, w, h, 96, toolbar_y + 6, 496, 28, 14,
+               st->url_focused ? C_BLUE : C_BORDER);
     fill_round(fb, w, h, 97, toolbar_y + 7, 494, 26, 13, C_PILL);
     s2m_draw_icon(fb, w, h, 108, icon_y + 2,
                   strncmp(st->url != NULL ? st->url : "", "https://", 8) == 0
                       ? S2M_ICON_LOCK
                       : S2M_ICON_SEARCH,
                   C_DIM);
-    s2m_ui_text(fb, w, h, 130, toolbar_y + 12, url, C_TEXT, 0, 410);
+    if (st->url_focused && st->url_edit != NULL)
+        s2m_text_draw(fb, w, h, st->url_edit, 130, toolbar_y + 12, 410,
+                      C_TEXT, C_BLUE, C_TEXT, "Enter an address");
+    else
+        s2m_ui_text(fb, w, h, 130, toolbar_y + 12, url, C_TEXT, 0, 410);
     s2m_draw_icon(fb, w, h, 556, icon_y + 2,
                   st->starred ? S2M_ICON_STAR : S2M_ICON_STAR_OUTLINE,
                   st->starred ? C_STAR : C_DIM);

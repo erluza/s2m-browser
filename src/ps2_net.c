@@ -29,6 +29,8 @@ extern int lwip_fcntl(int fd, int cmd, int val);
 #define S2M_NET_MAX (1024 * 1024)
 
 static int g_inited;
+static int g_online;
+static char g_proxy[160];
 
 static void seterr(char *err, int cap, const char *fmt, ...)
 {
@@ -67,14 +69,58 @@ static int wait_dhcp(int ms)
     return -1;
 }
 
+void s2m_ps2_net_set_proxy(const char *proxy)
+{
+    snprintf(g_proxy, sizeof(g_proxy), "%s", proxy != NULL ? proxy : "");
+}
+
+int s2m_ps2_net_ready(void)
+{
+    return g_online;
+}
+
+void s2m_ps2_net_info(char *buf, int cap)
+{
+    t_ip_info info;
+    const ip_addr_t *dns;
+    if (buf == NULL || cap <= 0)
+        return;
+    if (!g_online || ps2ip_getconfig("sm0", &info) < 0) {
+        snprintf(buf, (size_t)cap, "offline");
+        return;
+    }
+    dns = dns_getserver(0);
+    snprintf(buf, (size_t)cap, "%u.%u.%u.%u  gw %u.%u.%u.%u  dns %u.%u.%u.%u",
+             ip4_addr1((struct ip4_addr *)&info.ipaddr),
+             ip4_addr2((struct ip4_addr *)&info.ipaddr),
+             ip4_addr3((struct ip4_addr *)&info.ipaddr),
+             ip4_addr4((struct ip4_addr *)&info.ipaddr),
+             ip4_addr1((struct ip4_addr *)&info.gw),
+             ip4_addr2((struct ip4_addr *)&info.gw),
+             ip4_addr3((struct ip4_addr *)&info.gw),
+             ip4_addr4((struct ip4_addr *)&info.gw),
+             ip4_addr1((struct ip4_addr *)dns),
+             ip4_addr2((struct ip4_addr *)dns),
+             ip4_addr3((struct ip4_addr *)dns),
+             ip4_addr4((struct ip4_addr *)dns));
+}
+
 int s2m_ps2_net_init(char *err, int errcap)
 {
     struct ip4_addr ip, nm, gw;
     t_ip_info info;
     int r;
 
-    if (g_inited)
-        return 0;
+    if (g_inited) {
+        if (g_online)
+            return 0;
+        if (wait_dhcp(5000) == 0) {
+            g_online = 1;
+            return 0;
+        }
+        seterr(err, errcap, "network offline");
+        return -1;
+    }
 
     SifLoadFileInit();
     SifInitIopHeap();
@@ -112,9 +158,16 @@ int s2m_ps2_net_init(char *err, int errcap)
         return -1;
     }
     if (wait_dhcp(12000) != 0) {
+        g_online = 0;
         seterr(err, errcap, "DHCP timeout");
         return -1;
     }
+    {
+        struct ip4_addr dns;
+        dns.addr = PP_HTONL(0x01010101UL); /* 1.1.1.1: PCSX2 DHCP DNS often dead */
+        dns_setserver(0, (ip_addr_t *)&dns);
+    }
+    g_online = 1;
     return 0;
 }
 
@@ -281,24 +334,44 @@ static int http_once(const char *url, unsigned char **body, int *len,
 
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
-    addr.sin_port = htons((unsigned short)atoi(u.port));
-    if (parse_ipv4(u.host, (unsigned int *)&ip) != 0) {
-        he = gethostbyname(u.host);
-        if (he == NULL || he->h_addr_list == NULL || he->h_addr_list[0] == NULL) {
-            struct ip4_addr dns;
-            dns.addr = PP_HTONL(0x01010101UL); /* 1.1.1.1 fallback */
-            dns_setserver(0, (ip_addr_t *)&dns);
-            he = gethostbyname(u.host);
+    {
+        char connect_host[128];
+        char connect_port[8];
+        if (g_proxy[0] != 0) {
+            const char *colon = strrchr(g_proxy, ':');
+            if (colon != NULL) {
+                int n = (int)(colon - g_proxy);
+                if (n >= (int)sizeof(connect_host))
+                    n = (int)sizeof(connect_host) - 1;
+                memcpy(connect_host, g_proxy, (size_t)n);
+                connect_host[n] = 0;
+                snprintf(connect_port, sizeof(connect_port), "%s", colon + 1);
+            } else {
+                snprintf(connect_host, sizeof(connect_host), "%s", g_proxy);
+                strcpy(connect_port, "8080");
+            }
+        } else {
+            snprintf(connect_host, sizeof(connect_host), "%s", u.host);
+            snprintf(connect_port, sizeof(connect_port), "%s", u.port);
         }
-        if (he == NULL || he->h_addr_list == NULL || he->h_addr_list[0] == NULL) {
-            seterr(err, errcap, "DNS failed: %s", u.host);
-            return -1;
+        addr.sin_port = htons((unsigned short)atoi(connect_port));
+        if (parse_ipv4(connect_host, (unsigned int *)&ip) == 0) {
+            addr.sin_addr.s_addr = (unsigned int)ip;
+        } else {
+            he = gethostbyname(connect_host);
+            if (he == NULL || he->h_addr_list == NULL || he->h_addr_list[0] == NULL) {
+                struct ip4_addr dns;
+                dns.addr = PP_HTONL(0x01010101UL);
+                dns_setserver(0, (ip_addr_t *)&dns);
+                he = gethostbyname(connect_host);
+            }
+            if (he == NULL || he->h_addr_list == NULL || he->h_addr_list[0] == NULL) {
+                seterr(err, errcap, "DNS failed: %s", connect_host);
+                return -1;
+            }
+            memcpy(&addr.sin_addr, he->h_addr_list[0], 4);
         }
-        memcpy(&addr.sin_addr, he->h_addr_list[0], 4);
-    } else {
-        addr.sin_addr.s_addr = (unsigned int)ip;
     }
-
     fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) {
         seterr(err, errcap, "socket failed");
@@ -343,9 +416,11 @@ static int http_once(const char *url, unsigned char **body, int *len,
     }
 
     reqlen = snprintf(req, sizeof(req),
-                      "GET %s HTTP/1.1\r\nHost: %s\r\n"
+                      "GET %s%s%s HTTP/1.1\r\nHost: %s\r\n"
                       "User-Agent: S2M/%s\r\nAccept: */*\r\n"
                       "Accept-Encoding: identity\r\nConnection: close\r\n\r\n",
+                      g_proxy[0] != 0 ? "http://" : "",
+                      g_proxy[0] != 0 ? u.host : "",
                       u.path, u.host, S2M_VERSION);
     if (send_all(fd, req, reqlen) != 0) {
         close(fd);

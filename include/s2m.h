@@ -185,10 +185,13 @@ void s2m_render(const S2M_Layout *l, uint32_t *fb, int fbw, int fbh,
                 int scroll, int selected_link);
 void s2m_render_theme(const S2M_Layout *l, uint32_t *fb, int fbw, int fbh,
                       int scroll, int selected_link, int dark, uint32_t bg);
+void s2m_render_set_scrollbar(int enabled);
 void s2m_draw_text(uint32_t *fb, int fbw, int fbh, int x, int y,
                    const char *text, uint32_t color);
 
 /* Chrome-style UI. */
+struct S2M_TextInput;
+
 typedef struct S2M_ChromeState {
     const char *tab_title;
     const char *url;
@@ -197,14 +200,24 @@ typedef struct S2M_ChromeState {
     int can_forward;
     int loading;
     int starred;
+    int url_focused;
+    struct S2M_TextInput *url_edit;
 } S2M_ChromeState;
 
 void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st);
 void s2m_draw_icon(uint32_t *fb, int fbw, int fbh, int x, int y, int icon,
                    uint32_t color);
+int s2m_ui_text_scaled(uint32_t *fb, int fbw, int fbh, int x, int y,
+                       const char *text, uint32_t color, int bold, int scale,
+                       int max_w);
+void s2m_blit_image(uint32_t *fb, int fbw, int fbh, int x, int y, int w, int h,
+                    const uint32_t *pixels, int sw, int sh);
 int s2m_ui_text(uint32_t *fb, int fbw, int fbh, int x, int y,
                 const char *text, uint32_t color, int bold, int max_w);
 int s2m_ui_text_width(const char *text, int bold);
+int s2m_ui_char_width(unsigned char ch, int bold);
+void s2m_ui_glyph(uint32_t *fb, int fbw, int fbh, int x, int y,
+                  unsigned char ch, uint32_t color, int bold);
 int s2m_write_ppm(const char *path, const uint32_t *fb, int w, int h);
 void s2m_dump_layout(const S2M_Layout *l, FILE *out);
 

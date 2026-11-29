@@ -5,3 +5,7 @@ build/
 __pycache__/
 *.bak
 snapshots/
+settings.ini
+bookmarks.txt
+history.txt
+s2m-data/

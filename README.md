@@ -1,83 +1,84 @@
 # S2M Browser
 
-Navegador de texto primero para PlayStation 2, con una interfaz similar a
-Chrome y soporte de imágenes. Código original, licencia MIT.
+Navegador para PlayStation 2 con motor propio de texto, imágenes, red HTTP,
+teclado y mouse USB, y una interfaz estilo Chrome. Licencia MIT.
 
 ![S2M Browser en PCSX2](docs/screenshot-ps2.png)
 
-La primera web de la historia servida por HTTP en la consola. El índice
-con imágenes y el chrome completo:
+La omnibox funciona de verdad:
 
-![Índice con imágenes](docs/screenshot-index.png)
+![URL tipeada](docs/screenshot-url.png)
+
+Opciones y favoritos reales:
+
+![Opciones](docs/screenshot-options.png)
 
 ## Estado
 
-- **Host (Linux):** compila y renderiza HTML, CSS inline, tablas, listas,
-  formularios, enlaces e imágenes PNG/JPEG/GIF/BMP. Descarga `http://`,
-  sigue redirecciones y decodifica `chunked`.
-- **PS2:** ELF independiente que corre en PCSX2. Renderiza a 640x448 con
-  gsKit, lee el pad, navega, dibuja imágenes y descarga páginas HTTP.
-- **Red en PS2:** IPv4 + DHCP + DNS, con fallback a 1.1.1.1. El botón L2
-  carga la URL de `host:corpus/url.txt` o `mass:/S2M/url.txt`. HTTPS,
-  cookies y redirecciones quedan para el proxy.
-- **JS:** no hay intérprete en la consola. La hoja de ruta lo resuelve por
-  proxy/display list, como UC Browser Java.
-- **Red:** HTTP/1.1 directo, sin TLS. El proxy es el siguiente paso para
-  HTTPS, cookies y sitios que no degradan.
+- **PS2:** ELF independiente. Pantalla de carga, index nativo, HTML/CSS
+  inline, imágenes, HTTP/1.1, teclado/mouse USB, opciones y persistencia.
+- **Host:** el mismo motor compila para Linux con preview de UI, dump de
+  layout y PPM.
+- **Red:** HTTP directo, DHCP y DNS. HTTPS queda para el proxy.
+- **JS:** sin intérprete en la consola; la hoja de ruta lo resuelve por
+  proxy/display list.
 
 No es un port de UC Browser: UC es propietario y no se usó su bytecode.
-S2M es una reimplementación clean-room informada por el análisis de su
-diseño; ver `docs/ucbrowser-java-941.md`.
+El diseño se informó con `docs/ucbrowser-java-941.md`.
+
+## Arranque
+
+1. Pantalla de carga con progreso y textos en inglés.
+2. Se cargan settings/bookmarks/history.
+3. Se inicializan teclado y mouse USB.
+4. Se levanta la red (DHCP + DNS) si `Network on boot` está activo.
+5. Se prepara el index y se entra al navegador.
 
 ## Características
 
-- Motor HTML tolerante: `html/head/body/title`, párrafos, `h1..h6`, listas,
-  tablas simples, `pre`, `blockquote`, enlaces, formularios (visualización),
-  imágenes, entidades y Latin-1.
-- Layout entero, sin coma flotante: wrap por palabras, corte duro, líneas
-  centradas/derecha, alineación de listas y celdas.
-- Fuente de página 8x16 (ASCII + Latin-1) y fuente UI proporcional para el
-  chrome. Sin fuentes vectoriales en la consola.
-- Imágenes con alfa y escalado nearest-neighbor. El decodificador es
-  `stb_image` (PNG, JPEG, GIF, BMP).
-- Chrome oscuro: pestaña, barra de herramientas, omnibox, estrella, menú,
-  iconos Font Awesome y burbuja de enlace.
-- Historial atrás/adelante, recarga y marcador visual.
-- Host: `s2m-host` con salida `layout.txt` y PPM para pruebas deterministas.
-- PS2: arena de 6 MB, framebuffer 640x448x32, un solo buffer GS y
-  actualización por textura.
+- Motor HTML tolerante: párrafos, títulos, listas, tablas, `pre`,
+  `blockquote`, enlaces, formularios, imágenes y entidades.
+- Layout entero: wrap por palabras, corte duro, alineación, listas,
+  tablas y formularios.
+- Imágenes PNG/JPEG/GIF/BMP con alfa y escalado (`stb_image`).
+- Chrome oscuro: pestaña, toolbar, omnibox, estrella, menú, iconos Font
+  Awesome y burbuja de enlace.
+- Omnibox editable con teclado: cursor, selección, Ctrl+A/C/V/X, Enter.
+- Teclado USB: letras, números, puntuación, Shift, Caps Lock, Ctrl,
+  Backspace, Delete, flechas, Home/End y repetición.
+- Mouse USB: cursor, movimiento, rueda y botones; clic en enlaces, chrome
+  y opciones.
+- Opciones reales: imágenes, tema oscuro, scrollbar, red al arrancar,
+  página de inicio, home URL, proxy, limpiar historial, reset.
+- Bookmarks con estrella, alta/baja, apertura y persistencia.
+- Historial de navegación con apertura y borrado.
+- Red: HTTP/1.1, `Content-Length`, `chunked`, timeouts y proxy HTTP.
 
-## Controles (PS2)
+## Controles
 
-| Botón | Acción |
+| Entrada | Acción |
 |---|---|
-| D-pad arriba/abajo | Scroll de la página |
-| D-pad izquierda/derecha | Seleccionar enlace anterior/siguiente |
-| Cruz | Abrir enlace seleccionado |
+| D-pad arriba/abajo | Scroll |
+| D-pad izquierda/derecha | Seleccionar enlace |
+| Cruz | Abrir enlace / confirmar / enviar URL |
 | Triángulo | Atrás |
-| Cuadrado | Adelante |
-| Círculo | Recargar |
-| L1 / R1 | Página arriba / abajo |
-| L2 | Cargar la URL de `url.txt` (red) |
-| Select | Alternar estrella |
+| Cuadrado | Adelante; en Bookmarks, borrar |
+| Círculo | Recargar; volver en opciones |
+| L1 / R1 | Página arriba/abajo; en opciones, cambiar pestaña |
+| L2 | Enfocar la omnibox |
+| R2 | Agregar/quitar bookmark |
+| Select | Abrir opciones |
 | Start | Salir |
+| Ctrl+L | Enfocar omnibox |
+| Ctrl+R | Recargar |
+| Ctrl+D | Bookmark |
+| Ctrl+O | Opciones |
+| Ctrl+H | Home |
+| Mouse | Clic en chrome, enlaces, bookmarks, opciones; rueda = scroll |
 
-Para probar en PCSX2 con teclado hay que mapear `[Pad1]` a
-`Keyboard/Up`, `Keyboard/Down`, `Keyboard/X`, `Keyboard/D`, `Keyboard/S`,
-`Keyboard/C`, `Keyboard/Return`; el perfil por defecto usa un gamepad SDL.
-
-## Red en PS2
-
-Editá `corpus/url.txt` (o `mass:/S2M/url.txt`) con una URL `http://` y
-presioná L2. El ELF carga los IRX de red embebidos (`ps2dev9`, `netman`,
-`smap`), pide DHCP, resuelve DNS y descarga la página. Las imágenes
-relativas también se piden por HTTP. `url.txt` de ejemplo apunta a
-`http://info.cern.ch/`.
-
-La primera conexión puede tardar unos segundos (link + DHCP). El cliente
-usa `connect` no bloqueante con timeout de 5 s y `select` de 8 s para
-lectura; un host inalcanzable muestra el error en la burbuja inferior en
-lugar de congelar la consola. Detalles en `docs/NETWORK.md`.
+En PCSX2, para teclado/mouse USB: `[USB1] Type = hidkbd`,
+`[USB2] Type = hidmouse`. El pad por defecto usa un gamepad SDL; para
+probar con teclado se mapea `[Pad1]` a teclas.
 
 ## Compilar en host
 
@@ -87,17 +88,13 @@ cmake --build build/host -j
 ./build/host/s2m-tests
 ```
 
-Previsualizar el chrome y la página (PPM):
+Previews:
 
 ```sh
+./build/host/s2m-host --ui loading --ppm loading.ppm
+./build/host/s2m-host --ui start --ppm start.ppm
+./build/host/s2m-host --ui options --ppm options.ppm
 ./build/host/s2m-host --chrome --ppm page.ppm corpus/index.html
-ffmpeg -y -i page.ppm page.png
-```
-
-Abrir una URL HTTP:
-
-```sh
-./build/host/s2m-host --chrome --ppm page.ppm http://example.com/
 ```
 
 ## Compilar para PS2
@@ -112,61 +109,54 @@ export PATH=$PS2DEV/ee/bin:$PS2DEV/bin:$PATH
 make -f Makefile.ps2
 ```
 
-Genera `s2m.elf`. Para correrlo headless con PCSX2 se usa el mismo esquema
-de `fawps2_ps2/docs/PCSX2_headless_AUR.md`:
+Genera `s2m.elf` (~3.5 MB con símbolos). Los IRX de red, teclado y mouse
+van embebidos; no hacen falta archivos externos.
 
-```sh
-Xvfb :99 -screen 0 1280x800x24 -ac +extension GLX +render -noreset &
-DISPLAY=:99 QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1 \
-  pcsx2-qt -datapath /tmp/pcsx2-s2m -nofullscreen -fastboot s2m.elf
-```
+## Persistencia
 
-`F8` dentro de PCSX2 guarda un screenshot nativo en `snaps/`. El script
-`tools/pcsx2_smoke.sh` arma el perfil aislado, arranca Xvfb/PCSX2 y guarda
-una captura:
+Se intenta, en orden:
 
-```sh
-tools/pcsx2_smoke.sh ./s2m.elf snapshots/ps2.png
-```
+1. `mass:/S2M/settings.ini`, `bookmarks.txt`, `history.txt`
+2. `mc0:/S2M/...`
+3. `host:settings.ini` (PCSX2/hostfs)
+
+Si ninguno es escribible, la app avisa y mantiene los cambios en memoria.
+En PCSX2 con hostfs se escribe en el directorio de trabajo del emulador.
 
 ## Estructura
 
 ```
-include/s2m.h        API del motor
-src/arena.c          arena, strings, UTF-8 -> Latin-1
-src/html.c           tokenizer, árbol, estilos de etiqueta, entidades
-src/layout.c         bloques, inline, wrap, listas, tablas, imágenes
-src/render.c         framebuffer, texto, imágenes, temas claro/oscuro
-src/chrome.c         pestaña, toolbar, omnibox, iconos
-src/image.c          stb_image, decode a ARGB, carga de <img>
-src/http.c           cliente HTTP/1.1 del host
-src/host_main.c      CLI de escritorio
-src/ps2_main.c       plataforma PS2 (gsKit, pad, GS)
-assets/              fuente 8x16, fuente UI, iconos, licencias
-corpus/              páginas e imágenes de prueba
-docs/                arquitectura, UI, roadmap y análisis UC
+src/ps2_main.c      arranque, vistas, eventos, URL, opciones
+src/ps2_input.c     USB HID teclado/mouse
+src/textinput.c     editor de texto
+src/settings.c      settings, bookmarks, history, persistencia
+src/ui.c            carga, index, opciones, cursor
+src/ps2_net.c       DHCP, DNS, HTTP, proxy
+src/chrome.c        pestaña, toolbar, omnibox
+src/html.c          parser y estilos
+src/layout.c        layout, imágenes, tablas
+src/render.c        framebuffer, texto, tema
 ```
 
-## Límites conocidos
+## Límites actuales
 
-- Sin JavaScript, sin CSS de autor (`<style>` se ignora), sin cookies, sin
-  TLS, sin HTTP/2.
-- En PS2 no hay redirecciones HTTP todavía: un 3xx se informa como error.
-- El DNS de PCSX2 no siempre responde; se reintenta con 1.1.1.1.
-- Tablas: grilla simple, sin `colspan/rowspan` real.
-- Texto en Latin-1; UTF-8 se transcode y los caracteres fuera de Latin-1
-  se reemplazan.
-- Sin fuentes vectoriales ni tipografías web.
-- En PS2, la red y el proxy todavía no están conectados.
+- HTTPS/CONNECT y cookies: pendientes; el proxy es el camino.
+- Redirecciones HTTP en PS2: se informan como error.
+- Una sola pestaña; el `+` vuelve al index.
+- Sin CSS de autor (`<style>` se ignora), sin JS, sin fuentes vectoriales.
+- Texto en Latin-1; UTF-8 se transcode.
+- La prueba física de mouse USB queda pendiente; el driver y el cursor
+  están implementados.
 
-## Créditos y licencias
+## Créditos
 
-- Código: MIT (ver `LICENSE`).
-- Iconos: Font Awesome Free 6.x, CC BY 4.0 (ver
-  `assets/FONT-AWESOME-LICENSE.txt`).
-- Fuente UI: Noto Sans, SIL OFL 1.1.
-- Fuente de página: bitmap generado de Noto Sans Mono, OFL 1.1.
-- Imágenes: `stb_image` de Sean Barrett, dominio público/MIT.
-- Red PS2: módulos `ps2dev9.irx`, `netman.irx` y `smap.irx` de ps2sdk,
-  Academic Free License 2.0 (`assets/PS2SDK-LICENSE.txt`).
-- Análisis de referencia: `docs/ucbrowser-java-941.md` (sin código de UC).
+- Código: MIT (`LICENSE`).
+- Iconos: Font Awesome Free 6.x, CC BY 4.0.
+- Fuente UI: Noto Sans; fuente de página: bitmap de Noto Sans Mono; OFL.
+- Imágenes: `stb_image`, dominio público/MIT.
+- IRX de red/input: ps2sdk, Academic Free License 2.0.
+- Entrada USB y semántica de edición inspiradas en OptiCraft Heritage
+  (MIT). No se copió el motor del juego.
+- Análisis de referencia: `docs/ucbrowser-java-941.md`.
+
+Plan detallado y estado: `docs/PLAN.md`.

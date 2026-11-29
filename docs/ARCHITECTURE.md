@@ -81,6 +81,27 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
 - El bucle usa `DelayThread(16000)`; `SleepThread()` sin evento dejaba el
   hilo dormido y el pad sin leer.
 
+## Entrada y editor
+
+- `ps2_input.c` carga `usbd.irx`, `ps2kbd.irx` y `ps2mouse.irx` embebidos
+  y alineados; el teclado va en RAW y el mouse en diferencial.
+- El mapa HID cubre letras, número, puntuación, Shift/Caps/Ctrl, edición,
+  flechas y Home/End; la repetición es propia (400 ms/60 ms).
+- El mouse acumula deltas, limita a 640x448 y entrega botones/rueda; el
+  cursor se dibuja al final del frame.
+- `textinput.c` es un editor compacto: buffer 512, cursor, ancla de
+  selección, scroll horizontal, caret, Ctrl+A/C/V/X, clic para mover.
+- Sin dispositivos, todo degrada a pad; no hay bloqueo de arranque.
+
+## Opciones y persistencia
+
+- `settings.c` maneja `settings.ini`, `bookmarks.txt` y `history.txt`.
+- Bases: `mass:/S2M/`, `mc0:/S2M/`, `host:`; si ninguna escribe, queda
+  en memoria y se avisa.
+- `ui.c` dibuja carga, index y opciones; devuelve hitboxes para el mouse.
+- `ps2_main.c` es la máquina de estados: START, BROWSER, OPTIONS y foco
+  de omnibox; aplica cada setting a su ruta real.
+
 ## Red PS2
 
 - Los IRX `ps2dev9`, `netman` y `smap` van embebidos en `src/ps2_irx.h`
@@ -91,7 +112,7 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
 - DNS: primero el del DHCP; si falla, se reintenta con 1.1.1.1.
 - HTTP/1.1: `connect` no bloqueante con `select` de 5 s, lectura con
   `select` de 8 s, tope de 1 MB, `Content-Length` y `chunked`.
-- `url.txt` en `host:corpus/` o `mass:/S2M/`; L2 dispara la carga.
+- La red arranca en la pantalla de carga; L2 solo enfoca la omnibox.
 - Las imágenes remotas se piden con el mismo cliente; las locales siguen
   saliendo de hostfs/mass/mc.
 - Sin TLS, cookies ni redirecciones en la consola.

@@ -15,11 +15,15 @@ add_library(s2m_core STATIC
   src/dump.c
   src/chrome.c
   src/image.c
+  src/settings.c
+  src/textinput.c
+  src/ui.c
   src/url.c
   src/http.c
 )
-target_include_directories(s2m_core PUBLIC include PRIVATE assets)
+target_include_directories(s2m_core PUBLIC include PRIVATE assets src)
 target_compile_options(s2m_core PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_compile_definitions(s2m_core PRIVATE S2M_HOST)
 
 add_executable(s2m-host src/host_main.c)
 target_link_libraries(s2m-host PRIVATE s2m_core m)

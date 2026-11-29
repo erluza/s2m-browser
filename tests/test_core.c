@@ -1,5 +1,7 @@
 #include "s2m.h"
 #include "../src/demo_images.h"
+#include "../src/settings.h"
+#include "../src/textinput.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -105,6 +107,46 @@ int main(void)
                                &ipx, &iw, &ih) == 0);
         CHECK(iw == 96 && ih == 96);
         CHECK(ipx != NULL);
+    }
+
+    {
+        S2M_TextInput t;
+        s2m_text_init(&t, "http://example.com/");
+        CHECK(t.len == 19);
+        t.cursor = t.len;
+        s2m_text_key(&t, S2M_KEY_CHAR, 'x', 0, 0);
+        CHECK(strcmp(t.text, "http://example.com/x") == 0);
+        s2m_text_key(&t, S2M_KEY_BACKSPACE, 0, 0, 0);
+        CHECK(strcmp(t.text, "http://example.com/") == 0);
+        s2m_text_key(&t, S2M_KEY_HOME, 0, 0, 0);
+        s2m_text_key(&t, S2M_KEY_DELETE, 0, 0, 0);
+        CHECK(strncmp(t.text, "ttp://", 6) == 0);
+        s2m_text_key(&t, S2M_KEY_CHAR, 'h', 0, 0);
+        CHECK(strncmp(t.text, "http://", 7) == 0);
+        s2m_text_select_all(&t);
+        s2m_text_key(&t, S2M_KEY_CHAR, 'c', 0, 1);
+        s2m_text_set(&t, "");
+        s2m_text_key(&t, S2M_KEY_CHAR, 'v', 0, 1);
+        CHECK(t.len > 0);
+    }
+
+    {
+        S2M_Profile p;
+        int idx;
+        s2m_profile_init(&p);
+        CHECK(p.nbookmarks >= 1);
+        idx = s2m_profile_bookmark_add(&p, "Prueba", "http://example.org/");
+        CHECK(idx >= 0);
+        CHECK(s2m_profile_bookmark_find(&p, "http://example.org/") == idx);
+        CHECK(s2m_profile_bookmark_remove(&p, idx) == 0);
+        CHECK(s2m_profile_bookmark_find(&p, "http://example.org/") < 0);
+        s2m_profile_history_add(&p, "http://a/");
+        s2m_profile_history_add(&p, "http://b/");
+        s2m_profile_history_add(&p, "http://a/");
+        CHECK(p.nhistory == 2);
+        CHECK(strcmp(p.history[0], "http://a/") == 0);
+        s2m_profile_history_clear(&p);
+        CHECK(p.nhistory == 0);
     }
 
     CHECK(s2m_streq(s2m_str("abc", 3), "abc"));

@@ -32,7 +32,7 @@ env -u WAYLAND_DISPLAY DISPLAY="$DISP" QT_QPA_PLATFORM=xcb \
     LIBGL_ALWAYS_SOFTWARE=1 XDG_CONFIG_HOME="$BASE" \
     pcsx2-qt -nofullscreen -fastboot "$ELF" >/tmp/s2m-pcsx2.log 2>&1 &
 PID=$!
-sleep 6
+sleep "${S2M_SMOKE_WAIT:-30}"
 DISPLAY="$DISP" S2M_DISPLAY="$DISP" python3 - <<'PY'
 from Xlib import display, X
 from Xlib.ext import xtest

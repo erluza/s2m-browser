@@ -8,18 +8,23 @@ Sin fechas: cada hito termina con un artefacto ejecutable y una medición.
 - Layout entero, fuente 8x16, tema claro/oscuro.
 - Imágenes PNG/JPEG/GIF/BMP con alfa y escalado.
 - Chrome oscuro con pestaña, toolbar, omnibox, estrella y menú.
-- Historial atrás/adelante, recarga y marcador.
-- Host `s2m-host` con dump y PPM.
+- Pantalla de carga con progreso y etapas en inglés.
+- Index nativo con bookmarks y campo de dirección.
+- Omnibox editable con teclado, selección, Ctrl+A/C/V/X y atajos.
+- Teclado y mouse USB (IRX embebidos, HID, repetición, cursor).
+- Opciones reales persistidas: imágenes, tema, scrollbar, red, start,
+  home, proxy, historial y reset.
+- Bookmarks e historial con UI, apertura, borrado y persistencia.
+- Host `s2m-host` con dump, PPM y previews de UI.
 - ELF de PS2 con gsKit, pad, páginas embebidas y HTTP sobre IPv4.
-- DHCP, DNS con fallback 1.1.1.1, L2 para cargar `url.txt`, imágenes
-  remotas y timeout de conexión.
+- DHCP, DNS con fallback 1.1.1.1, proxy HTTP, imágenes remotas y timeouts.
 
 ## Siguiente
 
 ### Red y proxy
 
+- HTTPS por CONNECT o proxy que termina TLS.
 - Redirecciones HTTP y cookies en PS2.
-- TLS en el proxy; la consola sigue hablando HTTP en LAN.
 - Medir: página local < 5 s, heap EE < 10 MB, sin bloquear el frame loop.
 
 ### Proxy S2M

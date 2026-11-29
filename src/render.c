@@ -60,6 +60,13 @@ static void draw_image(uint32_t *fb, int fbw, int fbh,
     }
 }
 
+static int g_scrollbar = 1;
+
+void s2m_render_set_scrollbar(int enabled)
+{
+    g_scrollbar = enabled != 0;
+}
+
 static uint32_t theme_color(uint32_t c, int dark)
 {
     if (!dark)
@@ -148,7 +155,7 @@ void s2m_render_theme(const S2M_Layout *l, uint32_t *fb, int fbw, int fbh,
         fill(fb, fbw, fbh, x, y, 2, lk->h, sel);
         fill(fb, fbw, fbh, x + lk->w - 2, y, 2, lk->h, sel);
     }
-    if (l->height > fbh) {
+    if (g_scrollbar && l->height > fbh) {
         int track_x = fbw - 6;
         int track_h = fbh;
         int thumb_h = track_h * fbh / l->height;
@@ -188,6 +195,20 @@ void s2m_draw_text(uint32_t *fb, int fbw, int fbh, int x, int y,
             }
         }
     }
+}
+
+void s2m_blit_image(uint32_t *fb, int fbw, int fbh, int x, int y, int w, int h,
+                    const uint32_t *pixels, int sw, int sh)
+{
+    S2M_Image im;
+    im.x = (int16_t)x;
+    im.y = (int16_t)y;
+    im.w = (uint16_t)w;
+    im.h = (uint16_t)h;
+    im.sw = sw;
+    im.sh = sh;
+    im.pixels = pixels;
+    draw_image(fb, fbw, fbh, &im, 0);
 }
 
 int s2m_write_ppm(const char *path, const uint32_t *fb, int w, int h)
