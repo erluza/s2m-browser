@@ -11,15 +11,16 @@ render.c                        framebuffer, texto AA, imágenes, tema
         |
 layout.c                        bloques, inline, wrap, tablas, <img>
         |
-html.c                          tokenizer, árbol, estilos, entidades
+html5.c                         Hubbub (MIT): árbol HTML5 -> S2M_Node
+html.c                          fallback legacy, defaults y entities
         |
 css.c                           libcss (MIT): selectores y cascada
         |
 arena.c                         arena, strings, UTF-8 -> Latin-1 + emoji
 ```
 
-`third_party/netsurf/` contiene libcss 0.9.2, libparserutils 0.2.5 y
-libwapcaplet 0.4.3 (MIT). El core GPLv2 de NetSurf no se usa.
+`third_party/netsurf/` contiene libhubbub, libcss 0.9.2,
+libparserutils 0.2.5 y libwapcaplet 0.4.3 (MIT).
 
 El motor no depende de ps2sdk. `ps2_main.c` es la única capa que conoce
 gsKit, libpad, la textura GS y las pestañas. `host_main.c` usa sockets
@@ -27,7 +28,8 @@ POSIX y archivos.
 
 ## Flujo de una página
 
-1. `s2m_html_parse` construye un árbol de nodos en la arena.
+1. `s2m_html_parse` intenta Hubbub (`html5.c`); si falla, usa el parser
+   legacy. El resultado es un árbol `S2M_Node` en la arena.
 2. `s2m_load_images` recorre los `<img>`, pide bytes al loader de la
    plataforma y decodifica a ARGB en la arena.
 3. `s2m_layout` recorre el árbol y produce:
@@ -43,6 +45,17 @@ POSIX y archivos.
 6. `ps2_main.c` compone chrome + página + VK en `g_scene`, copia a
    `g_fb` (con offset 4:3 si corresponde) y sube la textura al GS.
 
+## Parser HTML5
+
+- `html5.c` implementa `hubbub_tree_handler`: crea nodos en la arena,
+  mantiene enlaces parent/first/last/prev/next, clona subárboles y
+  reasigna hijos.
+- El texto UTF-8 se convierte a Latin-1 + tokens de emoji. Se conservan
+  atributos y el nombre de etiquetas desconocidas.
+- Se capturan `<style>` y `<title>` después del parseo; si Hubbub detecta
+  un encoding distinto, se resetea la arena y se reparsea una vez.
+- Límite: 20.000 nodos. Si se excede o falla, se usa el parser legacy.
+
 ## Memoria (PS2)
 
 | Uso | Tamaño |
@@ -55,7 +68,7 @@ POSIX y archivos.
 | Textura GS 720x480x32 | 1.32 MiB de VRAM |
 | Arena del logo | 64 KB |
 | Stack | 128 KB |
-| Código + rodata (fuentes/emoji/libcss) | ~4.2 MB |
+| Código + rodata (fuentes/emoji/libcss/Hubbub) | ~5 MB |
 | BSS total del ELF | ~11 MB |
 
 Total EE bien por debajo de 32 MB. La arena se resetea en cada navegación;
@@ -162,6 +175,16 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
 - `ps2_main.c` es la máquina de estados: START, BROWSER, OPTIONS, foco de
   omnibox y VK; aplica cada setting a su ruta real.
 - Reset vuelve a defaults y llama `s2m_ps2_net_clear_cookies()`.
+
+## Barra superior, menú y rueda
+
+- `chrome.c` dibuja el menú (`menu_open`, `menu_sel`) y resalta el ítem.
+- `ps2_main.c` tiene las acciones New tab/Reload/Bookmark/Home/
+  Bookmarks/History/Settings/About/Close tab/Exit; se activan por mouse,
+  D-pad o Enter, y Ctrl+M lo abre.
+- `wheel_update` lee el eje dominante del stick derecho (`rjoy_h/v`),
+  calibra el centro y aplica scroll/selección con repetición.
+- En 4:3 los hitboxes usan `g_content_w`; el offset se aplica al cursor.
 
 ## Red PS2
 

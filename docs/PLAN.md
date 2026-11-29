@@ -194,6 +194,39 @@ envío del cookie en la petición redirigida.
 centrado y h2 amarillo), `corpus/css-test.html` y
 `corpus/css-external.html`; tests de CSS en `s2m-tests`.
 
+## Fase 12 — Parser HTML5 con Hubbub
+
+- Se vendorizó `libhubbub` (MIT, NetSurf 3.11) y se generaron sus tablas
+  de entidades y tipos de elemento.
+- `src/html5.c` implementa el `hubbub_tree_handler` completo sobre
+  `S2M_Node`: creación, append/insert/remove, clone profundo, reparent,
+  parent/has_children, atributos, encoding y scripts.
+- Se soportan implied tags, tablas con foster parenting, adoption agency,
+  entidades HTML5, etiquetas personalizadas y comentarios/doctypes.
+- El texto UTF-8 se convierte a Latin-1 + tokens de emoji; se capturan
+  `<title>` y `<style>` del árbol final.
+- Fallback automático al parser legacy si Hubbub falla o se superan
+  20.000 nodos.
+- Encoding: si Hubbub detecta un charset distinto, se resetea la arena y
+  se reparsea una vez con el charset detectado.
+
+**Aceptación:** `corpus/html5-test.html` con HTML mal cerrado, tabla y
+entidades; test en `s2m-tests`; `docs/screenshot-html5.png`.
+
+## Fase 13 — Barra superior completa y rueda con stick R
+
+- Todos los controles de la barra tienen hitbox y acción: atrás,
+  adelante, recargar, omnibox, pestañas, nueva, cerrar, estrella y menú.
+- Menú real con 10 acciones, navegable con mouse, D-pad y teclado
+  (Ctrl+M, flechas, Enter, Escape).
+- El **stick derecho** funciona como rueda del mouse: scroll en páginas,
+  selección en historial/bookmarks y bookmarks en start; ignora el menú
+  y el VK.
+- Se usa el eje dominante del stick derecho y se calibra el centro.
+
+**Aceptación:** `docs/screenshot-menu.png`; scroll medido en PS2
+(`g_scroll` pasó de 0 a 240 con pulsos del stick derecho).
+
 ## Pendiente (sin ambigüedad)
 
 1. **HTTPS por proxy**: CONNECT o proxy que termine TLS y entregue HTTP.
@@ -224,6 +257,9 @@ centrado y h2 amarillo), `corpus/css-test.html` y
 | Proxy selftest | Chromium ejecutó JS y el DOM volvió por el proxy |
 | CSS libcss | `<style>` y `<link>`; h1/h2/p con color, bold y centrado |
 | CSS tests | `s2m-tests` valida selector de clase/id, inline y herencia |
+| HTML5 Hubbub | implied tags, tabla, entidades, custom tags, CSS |
+| Menú superior | 10 acciones; About abierto desde el menú en PS2 |
+| Rueda stick R | scroll 0→240 y página desplazada en PS2 |
 
 ## Mapa de archivos
 

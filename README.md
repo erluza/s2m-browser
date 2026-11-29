@@ -39,10 +39,19 @@ Cookies y redirecciones verificadas contra `httpbin.org`:
 
 ![Cookies y redirect](docs/screenshot-cookies.png)
 
+Menú real de la barra superior:
+
+![Menú](docs/screenshot-menu.png)
+
+HTML5 tolerante con Hubbub (tablas, entidades y etiquetas sin cerrar):
+
+![HTML5](docs/screenshot-html5.png)
+
 ## Estado
 
 - **PS2:** ELF independiente a 720x480 (16:9) con switch a un viewport 4:3
-  de 640 px. Pantalla de carga, index nativo, HTML y CSS real (libcss),
+  de 640 px. Pantalla de carga, index nativo, HTML5 (Hubbub) y CSS real
+  (libcss),
   imágenes, HTTP/1.1, cookies de sesión, redirecciones, cuatro pestañas,
   teclado virtual, fuentes Noto con antialiasing y emoji a color.
 - **Host:** el mismo motor compila para Linux con preview de UI, dump de
@@ -69,8 +78,12 @@ El diseño se informó con `docs/ucbrowser-java-941.md` y
 
 ### Motor y render
 
-- Parser HTML tolerante: párrafos, títulos, listas, tablas, `pre`,
-  `blockquote`, enlaces, formularios, imágenes y entidades.
+- **Parser HTML5 con Hubbub (MIT, de NetSurf):** árbol HTML5 real,
+  etiquetas implícitas, tablas con foster parenting, adopción de
+  formato, entidades HTML5 y etiquetas personalizadas. Fallback al
+  parser legacy si Hubbub no puede parsear.
+- Párrafos, títulos, listas, tablas, `pre`, `blockquote`, enlaces,
+  formularios, imágenes y entidades.
 - **CSS real con libcss (MIT, de NetSurf):** `<style>` y
   `<link rel="stylesheet">`, selectores de tipo/clase/id/atributo,
   descendiente/hijo/hermanos, `:first-child`, `:nth-*`, cascada,
@@ -98,6 +111,10 @@ párrafo azul en negrita):
 
 - Chrome oscuro: franja de pestañas, toolbar, omnibox, estrella, menú,
   iconos Font Awesome y burbuja de enlace.
+- Todos los controles de la barra superior responden: atrás, adelante,
+  recargar, omnibox, pestañas, nueva pestaña, cerrar pestaña, estrella y
+  menú. El menú tiene New tab/Reload/Bookmark/Home/Bookmarks/History/
+  Settings/About/Close tab/Exit y se navega con mouse, D-pad o teclado.
 - Hasta **cuatro pestañas** con título, URL, scroll, selección e historial
   propios. Nueva, cerrar y cambiar sin perder la página.
 - Omnibox editable: cursor, selección, Ctrl+A/C/V/X, Home/End, clic para
@@ -178,9 +195,11 @@ párrafo azul en negrita):
 | Ctrl+O | Opciones |
 | Ctrl+H | Home |
 | Ctrl+T / Ctrl+W | Nueva pestaña / cerrar pestaña |
+| Ctrl+M | Abrir/cerrar el menú superior |
 | Ctrl+Tab / Ctrl+Shift+Tab | Siguiente / anterior pestaña |
 | Mouse | Clic en chrome, enlaces, bookmarks, opciones; rueda = scroll |
 | Stick izquierdo | Mueve el cursor virtual; Cruz = click izquierdo |
+| Stick derecho | Rueda del mouse: scroll arriba/abajo (también mueve selección en start) |
 | Otro botón (con cursor virtual) | Sale del mouse virtual y ejecuta su acción normal |
 
 En PCSX2, para teclado/mouse USB: `[USB1] Type = hidkbd`,
@@ -218,7 +237,7 @@ export PATH=$PS2DEV/ee/bin:$PS2DEV/bin:$PATH
 make -f Makefile.ps2
 ```
 
-Genera `s2m.elf` (~9.5 MB con símbolos; ~1.4 MB stripped). Los IRX de red, teclado y mouse
+Genera `s2m.elf` (~11 MB con símbolos; ~1.6 MB stripped). Los IRX de red, teclado y mouse
 van embebidos; no hacen falta archivos externos.
 
 ### Regenerar fuentes y páginas
@@ -258,10 +277,11 @@ src/ps2_net.c       DHCP, DNS, HTTP, proxy, cookies, redirects
 src/chrome.c        pestañas, toolbar, omnibox
 src/emoji.c         tabla de emoji y tokens
 src/css.c           adaptador libcss -> S2M_Style
-src/html.c          parser, captura de <style> y defaults
+src/html.c          parser legacy, captura de <style> y defaults
+src/html5.c         HTML5 con Hubbub -> S2M_Node
 src/layout.c        layout, imágenes, tablas
 src/render.c        framebuffer, texto, tema
-third_party/netsurf libcss/libparserutils/libwapcaplet (MIT)
+third_party/netsurf libcss/libparserutils/libwapcaplet/libhubbub (MIT)
 proxy/s2m_proxy.py  proxy JS con Chromium headless
 ```
 
@@ -274,8 +294,11 @@ proxy/s2m_proxy.py  proxy JS con Chromium headless
   del host; probar con un VPS o una IP alcanzable.
 - **Mouse USB:** driver, cursor, botones y rueda implementados; la prueba
   física con un mouse USB sigue pendiente. No se valida acá como hecho.
-- **Texto:** Latin-1 más 76 emoji; otros code points se muestran como `?`.
-  Sin fuentes web ni CJK.
+- **Texto:** la salida de Hubbub es UTF-8, pero el render S2M sigue en
+  Latin-1 más 76 emoji; otros code points se muestran como `?`. Sin
+  fuentes web ni CJK.
+- **HTML5:** Hubbub construye el árbol; no hay scripts, formularios
+  interactivos ni sandbox de DOM. Límite de 20.000 nodos por página.
 - **CSS:** libcss resuelve selectores y cascada, pero el layout sólo
   mapea color, tipografía, alineación, whitespace, display:none y
   visibility. Márgenes, padding, bordes, backgrounds, floats, flex/grid
@@ -297,9 +320,9 @@ proxy/s2m_proxy.py  proxy JS con Chromium headless
   (`assets/OFL.txt`).
 - Emoji: Noto Color Emoji, OFL-1.1.
 - Imágenes: `stb_image`, dominio público/MIT.
-- CSS: libcss 0.9.2, libparserutils 0.2.5 y libwapcaplet 0.4.3 de
-  NetSurf 3.11, licencia MIT. El core GPLv2 de NetSurf **no** se usó.
-  Ver `third_party/netsurf/` y `docs/NETSURF.md`.
+- Parser/estilos: libhubbub, libcss 0.9.2, libparserutils 0.2.5 y
+  libwapcaplet 0.4.3 de NetSurf 3.11, licencia MIT. Ver
+  `third_party/netsurf/` y `docs/NETSURF.md`.
 - IRX de red/input: ps2sdk, Academic Free License 2.0
   (`assets/PS2SDK-LICENSE.txt`).
 - Entrada USB y semántica de edición inspiradas en OptiCraft Heritage

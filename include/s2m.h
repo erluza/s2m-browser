@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define S2M_VERSION "0.4.0"
+#define S2M_VERSION "0.5.0"
 
 /* Monospace cell. The embedded font is 8x16, baseline at row 12. */
 #define S2M_CELL_W 8
@@ -16,6 +16,9 @@
 #define S2M_CHROME_TABS_H 28
 #define S2M_CHROME_TOOLBAR_H 40
 #define S2M_CHROME_H (S2M_CHROME_TABS_H + S2M_CHROME_TOOLBAR_H)
+#define S2M_MENU_W 184
+#define S2M_MENU_ITEM_H 26
+#define S2M_MENU_ITEMS 10
 
 #define S2M_MAX_RUNS 8192
 #define S2M_MAX_LINKS 1024
@@ -98,6 +101,7 @@ struct S2M_Node {
     uint16_t tag;
     S2M_Style style;
     S2M_Str text;
+    S2M_Str name;           /* element tag name when not in S2M_Tag */
     S2M_Attr *attrs;
     S2M_Node *parent;
     S2M_Node *prev;
@@ -129,10 +133,14 @@ typedef struct S2M_Document {
 
 int s2m_html_parse(S2M_Document *doc, S2M_Arena *a,
                    const char *html, int len, const char *url);
+int s2m_html_parse_legacy(S2M_Document *doc, S2M_Arena *a,
+                          const char *html, int len, const char *url);
+uint16_t s2m_tag_from_name(const char *name, int len);
 S2M_Attr *s2m_attr(const S2M_Node *n, const char *name);
 const char *s2m_attr_cstr(const S2M_Node *n, const char *name);
 const char *s2m_tag_name(uint16_t tag);
 int s2m_tag_is_block(int tag);
+void s2m_apply_defaults(S2M_Node *n);
 void s2m_apply_presentational(S2M_Node *n);
 
 /* NetSurf libcss (MIT) style selection. */
@@ -225,6 +233,8 @@ typedef struct S2M_ChromeState {
     const char *tab_titles[4];
     int tab_count;
     int tab_active;
+    int menu_open;
+    int menu_sel;
 } S2M_ChromeState;
 
 void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st);

@@ -46,6 +46,22 @@ static uint16_t tag_id(const char *name)
     return S2M_TAG_UNKNOWN;
 }
 
+uint16_t s2m_tag_from_name(const char *name, int len)
+{
+    char tmp[32];
+    int i;
+    if (len <= 0 || len >= (int)sizeof(tmp))
+        return S2M_TAG_UNKNOWN;
+    for (i = 0; i < len; ++i) {
+        char c = name[i];
+        if (c >= 'A' && c <= 'Z')
+            c = (char)(c - 'A' + 'a');
+        tmp[i] = c;
+    }
+    tmp[len] = 0;
+    return tag_id(tmp);
+}
+
 const char *s2m_tag_name(uint16_t tag)
 {
     size_t i;
@@ -664,6 +680,8 @@ static void parse_start(P *p)
     if (n == NULL)
         return;
     apply_tag_style(n);
+    if (tag == S2M_TAG_UNKNOWN)
+        n->name = s2m_str_dup(p->a, name, nlen);
 
     /* attributes */
     while (p->pos < p->len) {
@@ -852,8 +870,8 @@ static S2M_Node *find_first(S2M_Node *n, uint16_t tag)
     return NULL;
 }
 
-int s2m_html_parse(S2M_Document *doc, S2M_Arena *a,
-                   const char *html, int len, const char *url)
+int s2m_html_parse_legacy(S2M_Document *doc, S2M_Arena *a,
+                          const char *html, int len, const char *url)
 {
     P p;
     S2M_Node *root;
@@ -962,6 +980,14 @@ const char *s2m_attr_cstr(const S2M_Node *n, const char *name)
 {
     S2M_Attr *a = s2m_attr(n, name);
     return a != NULL ? a->value.p : NULL;
+}
+
+void s2m_apply_defaults(S2M_Node *n)
+{
+    if (n == NULL)
+        return;
+    apply_tag_style(n);
+    apply_attrs(n);
 }
 
 void s2m_apply_presentational(S2M_Node *n)

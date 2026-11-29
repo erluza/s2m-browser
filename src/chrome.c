@@ -374,6 +374,32 @@ void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st)
     s2m_draw_icon(fb, w, h, w - 40, icon_y + 2, S2M_ICON_MENU, C_DIM);
     fill_rect(fb, w, h, 0, S2M_CHROME_H - 1, w, 1, C_BORDER);
 
+    if (st->menu_open) {
+        static const char *items[S2M_MENU_ITEMS] = {
+            "New tab", "Reload", "Bookmark this page", "Home",
+            "Bookmarks", "History", "Settings", "About",
+            "Close tab", "Exit"
+        };
+        int mx = w - S2M_MENU_W - 8;
+        int my = S2M_CHROME_H + 4;
+        int mh = S2M_MENU_ITEMS * S2M_MENU_ITEM_H + 8;
+        int i;
+        fill_round(fb, w, h, mx, my, S2M_MENU_W, mh, 8, C_BORDER);
+        fill_round(fb, w, h, mx + 1, my + 1, S2M_MENU_W - 2, mh - 2, 7,
+                   C_TOOLBAR);
+        for (i = 0; i < S2M_MENU_ITEMS; ++i) {
+            int iy = my + 4 + i * S2M_MENU_ITEM_H;
+            if (i == 3 || i == 8)
+                fill_rect(fb, w, h, mx + 10, iy + 2, S2M_MENU_W - 20, 1,
+                          C_BORDER);
+            if (i == st->menu_sel)
+                fill_rect(fb, w, h, mx + 6, iy, S2M_MENU_W - 12, 24,
+                          C_TAB);
+            s2m_ui_text(fb, w, h, mx + 14, iy + 5, items[i], C_TEXT, 0,
+                        S2M_MENU_W - 24);
+        }
+    }
+
     /* Link status bubble, like Chrome's bottom-left target preview. */
     if (st->link_url != NULL && st->link_url[0] != 0) {
         int tw = s2m_ui_text_width(st->link_url, 0);

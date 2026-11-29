@@ -47,8 +47,8 @@ static CssNodeInfo *info_of(void *n)
 
 static int tag_is(const S2M_Node *n, const css_qname *qname)
 {
-    const char *name = s2m_tag_name(n->tag);
-    size_t len = strlen(name);
+    const char *name = n->name.len > 0 ? n->name.p : s2m_tag_name(n->tag);
+    size_t len = n->name.len > 0 ? (size_t)n->name.len : strlen(name);
     if (qname == NULL || qname->name == NULL)
         return 0;
     return lwc_string_length(qname->name) == len &&
@@ -78,9 +78,14 @@ static css_error node_name(void *pw, void *n, css_qname *qname)
 {
     CssCtx *c = (CssCtx *)pw;
     S2M_Node *node = (S2M_Node *)n;
-    (void)c;
     qname->ns = NULL;
-    qname->name = lwc_string_ref(c->tags[node->tag]);
+    if (node->name.len > 0) {
+        if (lwc_intern_string(node->name.p, (size_t)node->name.len,
+                              &qname->name) != lwc_error_ok)
+            return CSS_NOMEM;
+    } else {
+        qname->name = lwc_string_ref(c->tags[node->tag]);
+    }
     return CSS_OK;
 }
 

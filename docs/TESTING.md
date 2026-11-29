@@ -72,7 +72,16 @@ Resultado: `example.com` escrito y cargado; ver `docs/screenshot-vk.png`.
 Resultado: el VK se abre en ambos campos y el texto se ve en la barra de
 vista previa.
 
-### 3. VK: fila de acciones
+### 3. Barra superior y rueda
+
+1. Abrir el menú con Ctrl+M o clic en el botón de tres puntos.
+2. Verificar los 10 ítems; bajar con D-pad y activar About con Cruz.
+3. En una página, mover el stick derecho arriba/abajo: el contenido
+   debe scrollear. En History/Bookmarks debe mover la selección.
+
+Resultado: `docs/screenshot-menu.png`; en PS2 el scroll pasó de 0 a 240.
+
+### 3b. VK: fila de acciones
 
 1. Abrir el VK en la omnibox.
 2. Escribir una letra en la grilla.
@@ -82,7 +91,16 @@ vista previa.
 
 Resultado: la fila del espacio ya no queda inalcanzable.
 
-### 4. CSS embebido y externo
+### 4. HTML5 con Hubbub
+
+1. `./build/host/s2m-host --chrome --ppm h5.ppm corpus/html5-test.html`
+2. Verificar `<p>` implícitos, dos celdas de tabla, `&copy;`, emoji
+   numérico y la etiqueta personalizada `<my-box>` con CSS.
+3. Repetir en PS2 abriendo una página generada por el proxy o el index.
+
+Resultado: `docs/screenshot-html5.png`; test en `s2m-tests`.
+
+### 5. CSS embebido y externo
 
 1. `./build/host/s2m-host --chrome --ppm css.ppm corpus/css-test.html`
 2. Verificar h1 rojo centrado, párrafo azul/negrita, nota verde/itálica,
@@ -95,7 +113,7 @@ Resultado: la fila del espacio ya no queda inalcanzable.
 
 Resultado: `docs/screenshot-css.png`.
 
-### 5. Mouse virtual
+### 6. Mouse virtual
 
 Requiere un pad analógico real o un gamepad SDL; con un pad mapeado a
 teclado las flechas analógicas no se mueven. Se validó con un gamepad
@@ -107,7 +125,7 @@ virtual uinput (Xbox 360) y PCSX2: stick izquierdo movió el cursor y A
 3. Cruz: click izquierdo.
 4. Presionar D-pad u otro botón: sale del modo y ejecuta su acción normal.
 
-### 6. Pestañas
+### 7. Pestañas
 
 1. Ctrl+T: aparece una segunda pestaña.
 2. Ctrl+L, escribir `example.com`, Enter.
@@ -116,7 +134,7 @@ virtual uinput (Xbox 360) y PCSX2: stick izquierdo movió el cursor y A
 
 Resultado: `docs/screenshot-tabs.png`.
 
-### 7. Cookies y redirects
+### 8. Cookies y redirects
 
 1. Ctrl+L, escribir `http://httpbin.org/cookies/set?s2m=on`, Enter.
 2. Esperar el 302 a `/cookies`.
@@ -124,7 +142,7 @@ Resultado: `docs/screenshot-tabs.png`.
 
 Resultado: `docs/screenshot-cookies.png`.
 
-### 8. Aspecto
+### 9. Aspecto
 
 1. Ctrl+O, Aspect, Cruz: pasa a 4:3.
 2. Verificar barras negras de 40 px y layout de 640.
@@ -132,14 +150,14 @@ Resultado: `docs/screenshot-cookies.png`.
 
 Resultado: `docs/screenshot-43.png`.
 
-### 9. Emoji
+### 10. Emoji
 
 1. Ctrl+L, `s2m://index`, Enter.
 2. Verificar el título del tab con 🎮, el H1 y la línea de emoji.
 
 Resultado: `docs/screenshot-emoji.png`.
 
-### 10. Proxy JS
+### 11. Proxy JS
 
 ```sh
 python3 proxy/s2m_proxy.py --selftest

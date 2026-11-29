@@ -164,6 +164,27 @@ No hace falta un mouse USB para apuntar y clickear:
   digitales sin sticks analógicos.
 
 
+## Menú superior
+
+El botón de tres puntos abre un menú de 10 acciones: New tab, Reload,
+Bookmark this page, Home, Bookmarks, History, Settings, About, Close tab
+y Exit. Se dibuja debajo del toolbar, con el ítem seleccionado resaltado.
+
+- Mouse: clic en el ítem.
+- D-pad: arriba/abajo y Cruz.
+- Teclado: Ctrl+M, flechas, Enter, Escape.
+- Al navegar o abrir opciones, el menú se cierra.
+
+## Rueda con stick derecho
+
+El stick analógico derecho funciona como rueda del mouse:
+
+- en una página, arriba/abajo hacen scroll;
+- en History/Bookmarks mueven la selección;
+- en el start mueven la selección de bookmarks;
+- se ignora con el menú o el VK abiertos;
+- el centro se calibra al arrancar y se usa el eje de mayor desviación.
+
 ## Index y opciones
 
 - El index nativo usa el logo, una pill de dirección y hasta tres

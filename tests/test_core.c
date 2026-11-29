@@ -34,6 +34,53 @@ static S2M_Node *find_class(S2M_Node *n, const char *cls)
     return NULL;
 }
 
+static int count_tag(S2M_Node *n, int tag)
+{
+    S2M_Node *c;
+    int count = 0;
+    if (n == NULL)
+        return 0;
+    if (n->type == S2M_NODE_ELEM && n->tag == tag)
+        count++;
+    for (c = n->first; c != NULL; c = c->next)
+        count += count_tag(c, tag);
+    return count;
+}
+
+static S2M_Node *find_name(S2M_Node *n, const char *name)
+{
+    S2M_Node *c;
+    if (n == NULL)
+        return NULL;
+    if (n->type == S2M_NODE_ELEM && n->name.len > 0 &&
+        (int)strlen(name) == n->name.len &&
+        memcmp(n->name.p, name, (size_t)n->name.len) == 0)
+        return n;
+    for (c = n->first; c != NULL; c = c->next) {
+        S2M_Node *r = find_name(c, name);
+        if (r != NULL)
+            return r;
+    }
+    return NULL;
+}
+
+static int text_has_byte(S2M_Node *n, unsigned char b)
+{
+    S2M_Node *c;
+    if (n == NULL)
+        return 0;
+    if (n->type == S2M_NODE_TEXT) {
+        int i;
+        for (i = 0; i < n->text.len; ++i)
+            if ((unsigned char)n->text.p[i] == b)
+                return 1;
+    }
+    for (c = n->first; c != NULL; c = c->next)
+        if (text_has_byte(c, b))
+            return 1;
+    return 0;
+}
+
 static S2M_Node *find_tag(S2M_Node *n, int tag)
 {
     S2M_Node *c;
@@ -170,6 +217,30 @@ int main(void)
     CHECK(s2m_streq(s2m_str("abc", 3), "abc"));
     CHECK(s2m_str_ieq(s2m_str("HREF", 4), "href"));
     CHECK(!s2m_streq(s2m_str("abc", 3), "abd"));
+
+    /* Hubbub HTML5: implied p, table cells, entities and unknown tags. */
+    {
+        const char *h5 =
+            "<style>my-box{color:#123456;font-weight:bold}</style>"
+            "<p>uno<p>dos &copy; &#x1F600;"
+            "<my-box>X</my-box><table><tr><td>A<td>B</table>";
+        S2M_Node *mybox;
+        s2m_arena_reset(&arena);
+        CHECK(s2m_html_parse(&doc, &arena, h5, (int)strlen(h5),
+                             "test://h5") == 0);
+        CHECK(doc.n_css == 1);
+        CHECK(count_tag(doc.root, S2M_TAG_P) == 2);
+        CHECK(count_tag(doc.root, S2M_TAG_TD) == 2);
+        CHECK(text_has_byte(doc.root, 0xA9));
+        CHECK(text_has_byte(doc.root, 0x1F));
+        mybox = find_name(doc.root, "my-box");
+        CHECK(mybox != NULL);
+        CHECK(s2m_css_apply(&doc, 640, NULL, NULL) == 0);
+        if (mybox != NULL) {
+            CHECK((mybox->style.color & 0xFFFFFF) == 0x123456);
+            CHECK(mybox->style.bold == 1);
+        }
+    }
 
     /* CSS via libcss: selector, cascade, inline style and text inheritance. */
     {
