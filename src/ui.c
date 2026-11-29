@@ -471,15 +471,16 @@ void s2m_ui_vk_draw(uint32_t *fb, int w, int h, int row, int col, int shift,
             int y = y0 + 4 * (kh + gap) + 2;
             const char *txt = i == 0 ? "Shift" : i == 1 ? "Space" :
                               i == 2 ? "Del" : i == 3 ? "Enter" : "X";
-            int sel = 0;
+            int sel = (row == 4 && col == i);
+            int active = (i == 0 && shift) || sel;
             round_rect(fb, w, h, x, y, aw[i], kh, 5,
-                       i == 0 && shift ? t.blue : t.bg);
-            if (!(i == 0 && shift))
+                       active ? t.blue : t.bg);
+            if (!active)
                 round_rect(fb, w, h, x + 1, y + 1, aw[i] - 2, kh - 2, 4, t.bg);
             {
                 int tw = s2m_ui_text_width(txt, 0);
                 s2m_ui_text(fb, w, h, x + (aw[i] - tw) / 2, y + 6, txt,
-                            i == 0 && shift ? 0xFF101010u : t.text, 0, aw[i]);
+                            active ? 0xFF101010u : t.text, 0, aw[i]);
             }
             hit_add(hits, S2M_HIT_VK_KEY, S2M_VK_SHIFT + i, x, y, aw[i], kh);
             (void)sel;

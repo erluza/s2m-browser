@@ -126,6 +126,7 @@ Panel de 592x200 en la parte inferior (a 720 de ancho; a 640 se centra):
 - barra de vista previa del campo activo en la parte superior, con caret;
 - 4 filas x 11 columnas: números, QWERTY, ASDF, ZXCV;
 - fila de acciones: Shift, Space, Del, Enter, Close;
+- el D-pad recorre las 4 filas y también la fila de acciones (5 teclas);
 - la tecla seleccionada se pinta azul;
 - Shift alterna mayúsculas/minúsculas y se refleja en el panel.
 
@@ -133,7 +134,7 @@ Controles:
 
 | Entrada | Acción |
 |---|---|
-| D-pad | mover fila/columna |
+| D-pad | mover fila/columna, incluida la fila de acciones |
 | Cruz | escribir la tecla |
 | Cuadrado | backspace |
 | Triángulo | Enter (envía URL / guarda campo) |
@@ -145,6 +146,23 @@ Controles:
 
 Se abre al enfocar omnibox, Home URL o Proxy. El campo activo se ve en la
 barra de vista previa aunque el panel tape la fila original.
+
+## Mouse virtual
+
+No hace falta un mouse USB para apuntar y clickear:
+
+- mover el **stick izquierdo** (analógico) muestra un cursor y lo desplaza;
+- **Cruz** hace click izquierdo en la posición del cursor;
+- el click funciona en enlaces, chrome, bookmarks, opciones, scrollbar y
+  teclas del VK;
+- **Círculo** sale del modo sin recargar ni cerrar nada;
+- cualquier otro botón (D-pad, Select, etc.) sale del modo y ejecuta su
+  acción normal;
+- el cursor se dibuja con la misma flecha que el mouse USB y respeta el
+  offset 4:3;
+- el modo se calibra con el centro del stick al arrancar; se ignoran pads
+  digitales sin sticks analógicos.
+
 
 ## Index y opciones
 

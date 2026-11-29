@@ -51,7 +51,10 @@ completar los pasos.
   - D-pad mueve, Cruz escribe, Cuadrado borra, Triángulo envía, Círculo
     cierra, L1 cambia Shift, R1 inserta espacio;
   - una barra de vista previa muestra el campo activo y el cursor;
+  - el D-pad llega a la fila de acciones (Shift/Space/Del/Enter/Close);
   - el teclado USB se enruta al mismo campo aunque el VK esté abierto.
+- **Mouse virtual:** stick izquierdo mueve el cursor y Cruz hace click
+  izquierdo; cualquier otro botón vuelve al control normal.
 
 **Aceptación:** `docs/screenshot-vk.png` y `docs/screenshot-tabs.png`.
 Probado en PCSX2: `example.com` escrito **sólo con el pad** en el VK y
@@ -193,6 +196,8 @@ envío del cookie en la petición redirigida.
 | Cookies/redirect | httpbin 302 + Set-Cookie + cookie enviada |
 | 16:9 / 4:3 | switch en Options, barras laterales y layout 640 |
 | Emoji | index embebido con 🎮 🚀 ❤ ⭐ y tab con emoji |
+| VK fila de acciones | D-pad hasta Space/Enter; Cruz inserta/envía |
+| Mouse virtual | stick izquierdo + Cruz, validado con gamepad SDL virtual |
 | Proxy selftest | Chromium ejecutó JS y el DOM volvió por el proxy |
 
 ## Mapa de archivos

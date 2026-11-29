@@ -14,6 +14,15 @@ Teclado virtual con vista previa del campo activo:
 
 ![Teclado virtual](docs/screenshot-vk.png)
 
+La fila de acciones (Space, Del, Enter, Close) también se recorre con el
+D-pad; ya no queda inalcanzable:
+
+![Fila de acciones del VK](docs/screenshot-vk-actions.png)
+
+Mouse virtual con el stick izquierdo y Cruz como click:
+
+![Mouse virtual](docs/screenshot-vm.png)
+
 Opciones reales, incluido el cambio 16:9 / 4:3:
 
 ![Opciones](docs/screenshot-options.png)
@@ -97,8 +106,13 @@ El diseño se informó con `docs/ucbrowser-java-941.md` y
   espacio.
 - Vista previa del campo activo dentro del panel, para que el texto no
   quede oculto detrás del teclado.
+- El D-pad recorre también la fila de acciones (Shift, Space, Del, Enter,
+  Close); no hace falta mouse para llegar al espacio ni al Enter.
 - Si hay teclado USB, las teclas se enrutan al mismo campo aunque el
   teclado virtual esté abierto.
+- Mouse virtual opcional: el stick izquierdo mueve un cursor y **Cruz**
+  hace click izquierdo, sin mouse USB. Círculo sale del modo; cualquier
+  otro botón sale y conserva su acción normal.
 
 ### Opciones y datos
 
@@ -154,6 +168,8 @@ El diseño se informó con `docs/ucbrowser-java-941.md` y
 | Ctrl+T / Ctrl+W | Nueva pestaña / cerrar pestaña |
 | Ctrl+Tab / Ctrl+Shift+Tab | Siguiente / anterior pestaña |
 | Mouse | Clic en chrome, enlaces, bookmarks, opciones; rueda = scroll |
+| Stick izquierdo | Mueve el cursor virtual; Cruz = click izquierdo |
+| Otro botón (con cursor virtual) | Sale del mouse virtual y ejecuta su acción normal |
 
 En PCSX2, para teclado/mouse USB: `[USB1] Type = hidkbd`,
 `[USB2] Type = hidmouse`. El pad por defecto usa un gamepad SDL; para

@@ -60,6 +60,11 @@ static int g_vk_visible;
 static int g_vk_row, g_vk_col, g_vk_shift;
 static S2M_TextInput *g_vk_target;
 
+static int g_vmouse_on;
+static int g_vmouse_x;
+static int g_vmouse_y;
+static int g_vmouse_cx = 128, g_vmouse_cy = 128, g_vmouse_cal;
+
 static int g_view;
 static int g_src;
 static int g_scroll;
@@ -618,11 +623,39 @@ static void vk_open(S2M_TextInput *field)
     g_dirty = 1;
 }
 
+static void vk_press(int index);
+
+static int vk_row_len(int row)
+{
+    return row == 4 ? 5 : 11;
+}
+
+static void vk_move(int dx, int dy)
+{
+    int row = g_vk_row;
+    int col = g_vk_col;
+    if (dy != 0) {
+        row = (row + dy + 5) % 5;
+        if (col >= vk_row_len(row))
+            col = vk_row_len(row) - 1;
+    }
+    if (dx != 0) {
+        col = (col + dx + vk_row_len(row)) % vk_row_len(row);
+    }
+    g_vk_row = row;
+    g_vk_col = col;
+    g_dirty = 1;
+}
+
 static void vk_type_current(void)
 {
     char ch;
     if (!g_vk_visible || g_vk_target == NULL)
         return;
+    if (g_vk_row == 4) {
+        vk_press(S2M_VK_SHIFT + g_vk_col);
+        return;
+    }
     ch = s2m_vk_rows(g_vk_row)[g_vk_col];
     if (g_vk_shift && ch >= 'a' && ch <= 'z')
         ch = (char)(ch - 'a' + 'A');
@@ -835,6 +868,8 @@ static void options_activate(void)
             g_profile.settings.aspect = !g_profile.settings.aspect;
             g_content_w = g_profile.settings.aspect ? GS_W : 640;
             g_off_x = (GS_W - g_content_w) / 2;
+            if (g_vmouse_x >= g_content_w)
+                g_vmouse_x = g_content_w - 1;
             s2m_layout(&g_doc, &g_layout, g_content_w);
             clamp_scroll();
             g_view = view;
@@ -1205,13 +1240,86 @@ static void handle_mouse_move(int x, int y)
     }
 }
 
+static void vmouse_off(void)
+{
+    if (!g_vmouse_on)
+        return;
+    g_vmouse_on = 0;
+    g_dirty = 1;
+}
+
+static void vmouse_update(const struct padButtonStatus *pad)
+{
+    int ax, ay, dx = 0, dy = 0;
+    if (pad == NULL)
+        return;
+    if (pad->mode != 0x73 && pad->mode != 0x79)
+        return; /* only analog DualShock modes have a usable stick */
+    if (!g_vmouse_cal) {
+        g_vmouse_cx = pad->ljoy_h;
+        g_vmouse_cy = pad->ljoy_v;
+        g_vmouse_cal = 1;
+        return;
+    }
+    ax = (int)pad->ljoy_h - g_vmouse_cx;
+    ay = (int)pad->ljoy_v - g_vmouse_cy;
+    if (ax > 32)
+        dx = 1 + (ax - 32) / 24;
+    else if (ax < -32)
+        dx = -1 + (ax + 32) / 24;
+    if (ay > 32)
+        dy = 1 + (ay - 32) / 24;
+    else if (ay < -32)
+        dy = -1 + (ay + 32) / 24;
+    if (dx > 6) dx = 6;
+    if (dx < -6) dx = -6;
+    if (dy > 6) dy = 6;
+    if (dy < -6) dy = -6;
+    if (dx == 0 && dy == 0)
+        return;
+    if (!g_vmouse_on) {
+        g_vmouse_on = 1;
+        g_vmouse_x = g_content_w / 2;
+        g_vmouse_y = (S2M_CHROME_H + GS_H) / 2;
+        set_status("Virtual mouse: left stick + X");
+    }
+    g_vmouse_x += dx;
+    g_vmouse_y += dy;
+    if (g_vmouse_x < 0) g_vmouse_x = 0;
+    if (g_vmouse_x >= g_content_w) g_vmouse_x = g_content_w - 1;
+    if (g_vmouse_y < 0) g_vmouse_y = 0;
+    if (g_vmouse_y >= GS_H) g_vmouse_y = GS_H - 1;
+    handle_mouse_move(g_vmouse_x, g_vmouse_y);
+    g_dirty = 1;
+}
+
 static void handle_pad(unsigned short pressed)
 {
+    if (g_vmouse_on) {
+        if (pressed & PAD_CROSS) {
+            handle_mouse_click(g_vmouse_x, g_vmouse_y);
+            g_dirty = 1;
+            return;
+        }
+        if (pressed & PAD_CIRCLE) {
+            vmouse_off();
+            set_status("Virtual mouse off");
+            return;
+        }
+        if (pressed & (PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT |
+                       PAD_TRIANGLE | PAD_SQUARE |
+                       PAD_L1 | PAD_R1 | PAD_L2 | PAD_R2 |
+                       PAD_SELECT | PAD_START)) {
+            vmouse_off();
+            set_status("Virtual mouse off");
+            /* fall through so the same press keeps its normal action */
+        }
+    }
     if (g_vk_visible) {
-        if (pressed & PAD_UP) { g_vk_row = (g_vk_row + 3) % 4; g_dirty = 1; }
-        if (pressed & PAD_DOWN) { g_vk_row = (g_vk_row + 1) % 4; g_dirty = 1; }
-        if (pressed & PAD_LEFT) { g_vk_col = (g_vk_col + 10) % 11; g_dirty = 1; }
-        if (pressed & PAD_RIGHT) { g_vk_col = (g_vk_col + 1) % 11; g_dirty = 1; }
+        if (pressed & PAD_UP) vk_move(0, -1);
+        if (pressed & PAD_DOWN) vk_move(0, 1);
+        if (pressed & PAD_LEFT) vk_move(-1, 0);
+        if (pressed & PAD_RIGHT) vk_move(1, 0);
         if (pressed & PAD_CROSS) vk_type_current();
         if (pressed & PAD_SQUARE) {
             if (g_vk_target != NULL) {
@@ -1430,7 +1538,9 @@ static void compose(void)
                    &g_scene[yy * g_content_w],
                    (size_t)g_content_w * sizeof(uint32_t));
     }
-    if (g_input.mouse_present)
+    if (g_vmouse_on)
+        s2m_ui_cursor(g_fb, GS_W, GS_H, g_vmouse_x + g_off_x, g_vmouse_y);
+    else if (g_input.mouse_present)
         s2m_ui_cursor(g_fb, GS_W, GS_H, g_input.mouse_x, g_input.mouse_y);
 }
 
@@ -1478,6 +1588,21 @@ static void boot_start_page(void)
             return;
     }
     set_start_page();
+}
+
+static void pad_configure(void)
+{
+    int tries;
+    for (tries = 0; tries < 100; ++tries) {
+        int st = padGetState(0, 0);
+        if (st == PAD_STATE_STABLE)
+            break;
+        if (st == PAD_STATE_DISCONN || st == PAD_STATE_ERROR)
+            return;
+        DelayThread(16000);
+    }
+    /* DualShock analog mode: right/left sticks are only reported here. */
+    padSetMainMode(0, 0, PAD_MMODE_DUALSHOCK, PAD_MMODE_LOCK);
 }
 
 static void init_gs(void)
@@ -1539,6 +1664,7 @@ int main(int argc, char **argv)
     SifLoadModule("rom0:PADMAN", 0, NULL);
     padInit(0);
     padPortOpen(0, 0, g_pad_buf);
+    pad_configure();
     loading_step(6, "Starting pad", "Controller services ready");
 
     s2m_profile_load(&g_profile);
@@ -1591,6 +1717,7 @@ int main(int argc, char **argv)
             unsigned short buttons = (unsigned short)(0xFFFF ^ pad.btns);
             pressed = (unsigned short)(buttons & ~prev);
             prev = buttons;
+            vmouse_update(&pad);
         }
         if (pressed)
             handle_pad(pressed);

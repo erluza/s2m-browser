@@ -72,7 +72,29 @@ Resultado: `example.com` escrito y cargado; ver `docs/screenshot-vk.png`.
 Resultado: el VK se abre en ambos campos y el texto se ve en la barra de
 vista previa.
 
-### 3. Pestañas
+### 3. VK: fila de acciones
+
+1. Abrir el VK en la omnibox.
+2. Escribir una letra en la grilla.
+3. Bajar hasta la fila de acciones; verificar que Shift, Space, Del,
+   Enter y Close se pueden seleccionar con el D-pad.
+4. En Space, Cruz inserta un espacio; en Enter, envía.
+
+Resultado: la fila del espacio ya no queda inalcanzable.
+
+### 4. Mouse virtual
+
+Requiere un pad analógico real o un gamepad SDL; con un pad mapeado a
+teclado las flechas analógicas no se mueven. Se validó con un gamepad
+virtual uinput (Xbox 360) y PCSX2: stick izquierdo movió el cursor y A
+(haciendo de Cruz) abrió la omnibox. El pad físico queda pendiente.
+
+1. Mover el stick izquierdo: aparece el cursor y el estado "Virtual mouse".
+2. Apuntar a un enlace o a una tecla del VK.
+3. Cruz: click izquierdo.
+4. Presionar D-pad u otro botón: sale del modo y ejecuta su acción normal.
+
+### 5. Pestañas
 
 1. Ctrl+T: aparece una segunda pestaña.
 2. Ctrl+L, escribir `example.com`, Enter.
@@ -81,7 +103,7 @@ vista previa.
 
 Resultado: `docs/screenshot-tabs.png`.
 
-### 4. Cookies y redirects
+### 6. Cookies y redirects
 
 1. Ctrl+L, escribir `http://httpbin.org/cookies/set?s2m=on`, Enter.
 2. Esperar el 302 a `/cookies`.
@@ -89,7 +111,7 @@ Resultado: `docs/screenshot-tabs.png`.
 
 Resultado: `docs/screenshot-cookies.png`.
 
-### 5. Aspecto
+### 7. Aspecto
 
 1. Ctrl+O, Aspect, Cruz: pasa a 4:3.
 2. Verificar barras negras de 40 px y layout de 640.
@@ -97,14 +119,14 @@ Resultado: `docs/screenshot-cookies.png`.
 
 Resultado: `docs/screenshot-43.png`.
 
-### 6. Emoji
+### 8. Emoji
 
 1. Ctrl+L, `s2m://index`, Enter.
 2. Verificar el título del tab con 🎮, el H1 y la línea de emoji.
 
 Resultado: `docs/screenshot-emoji.png`.
 
-### 7. Proxy JS
+### 9. Proxy JS
 
 ```sh
 python3 proxy/s2m_proxy.py --selftest
