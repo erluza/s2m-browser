@@ -246,6 +246,60 @@ entidades; test en `s2m-tests`; `docs/screenshot-html5.png`.
 `docs/screenshot-guestbook-form.png`,
 `docs/screenshot-guestbook-demo.png` y `docs/screenshot-memory.png`.
 
+## Fase 15 — Controles HTTP y cursor independiente
+
+Objetivo: que cualquier control de una página HTTP tenga una acción
+definida y verificable, sin ambigüedad, y que el mouse no dependa de los
+FPS de la página.
+
+### Controles
+
+- **Enlaces de texto:** hitbox desde los runs; URL relativa resuelta con
+  `s2m_url_join`; Enter/Cruz abre el enlace seleccionado.
+- **Enlaces de imagen:** `layout_img` emite un `S2M_Link` con el tamaño
+  real de la imagen, no sólo el texto. Los placeholders `[alt]` también
+  conservan el href.
+- **Submit GET:** se juntan todos los controles exitosos del `<form>`
+  (text, password, textarea, select, checkbox/radio marcados, hidden y
+  el botón activado con nombre), se codifican como query y se navega.
+- **Submit POST:** no se envía; modal "Form demo".
+- **Formularios con mensaje/textarea:** no se envían; modal de demo.
+  El guestbook conserva "Guestbook demo / no message was sent".
+- **Reset:** restaura valores iniciales, checks y opción seleccionada.
+- **Botón simple:** no dispara submit; estado "This button has no action".
+- **Select:** muestra el `selected` real y cicla opciones al activarlo.
+- **Checkbox/radio:** toggle; los radios del mismo nombre y formulario se
+  desmarcan entre sí.
+- **Prioridad de clic:** campo de formulario > enlace > scrollbar; un
+  clic fuera de un campo quita el foco.
+
+### Mouse independiente del render
+
+- `g_fb` contiene el frame actual; `g_base` guarda el frame sin cursor.
+- Un movimiento de mouse restaura el área del cursor desde `g_base`,
+  dibuja el cursor nuevo y reenvía el frame. No ejecuta layout, CSS ni
+  texto.
+- El hover de enlaces ya no marca `g_dirty`: se aplica tras 12 frames
+  sin movimiento, para que el cursor nunca compita con un re-render.
+- El movimiento del stick izquierdo usa el mismo camino (`cursor_update`)
+  y no un `present()` completo.
+- Los cambios reales de página (navegar, scroll, foco, modal) siguen
+  haciendo un render completo.
+
+### Aceptación
+
+- `/lite` muestra 1996 por defecto; `Go` navega a
+  `/get?url=nintendo.com&year=1996&scripts=false&decode=false` y carga la
+  página de Nintendo. `Search Archives` navega a `/find?query=the`
+  (si supera 512 KB, modal de página grande, nunca el modal de guestbook).
+- `Search Oldavista` avisa que necesita HTTPS.
+- Guestbook: submit sigue mostrando el modal de demo; no hay POST.
+- PREV/NEXT del guestbook son enlaces clicables (imagen dentro de `<a>`).
+- En el guestbook, mover el stick izquierdo desplaza el cursor sin
+  re-renderizar la página; medición: ~130 px en 0,5 s frente a ~30 px
+  antes del cambio.
+- `s2m-tests` y ASAN sin errores; build PS2 sin warnings nuevos.
+
 ## Pendiente (sin ambigüedad)
 
 1. **HTTPS por proxy**: CONNECT o proxy que termine TLS y entregue HTTP.
@@ -280,6 +334,9 @@ entidades; test en `s2m-tests`; `docs/screenshot-html5.png`.
 | Menú superior | 10 acciones; About abierto desde el menú en PS2 |
 | Guestbook | fondo, tabla, 2 campos llenados y botón modal; sin POST |
 | Anti-freeze | portada con 186 imágenes -> modal de memoria, sin cuelgue |
+| Formularios GET | `/lite` Go -> `/get?...` y página de Nintendo |
+| Enlaces de imagen | PREV/NEXT del guestbook clicables |
+| Cursor | movimiento sin re-render; ~130 px en 0,5 s |
 | Rueda stick R | scroll 0→240 y página desplazada en PS2 |
 
 ## Mapa de archivos

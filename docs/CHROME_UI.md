@@ -177,11 +177,27 @@ y Exit. Se dibuja debajo del toolbar, con el ítem seleccionado resaltado.
 
 ## Formularios y modales
 
+- Los formularios GET navegan con query (incluidos hidden, select,
+  checkbox/radio y el botón con nombre).
+- POST y formularios con mensaje muestran un modal de demo; el guestbook
+  conserva su mensaje específico y nunca hace POST.
+- Reset restaura valores; los radios se desmarcan por grupo; el select
+  cicla opciones.
+- Los enlaces de imagen tienen hitbox propia.
+
+
 - Los campos de formulario se dibujan como cajas con foco azul.
 - Tab/R3/L3 recorren campos; Enter/Cruz activa el botón.
 - El botón de submit abre un modal de demo y no envía datos.
 - El modal de memoria/error se cierra con D-pad, mouse real/virtual,
   Enter o clic.
+
+## Cursor y FPS
+
+- Mover el mouse o el stick izquierdo sólo actualiza la capa del cursor:
+  restaura desde `g_base`, dibuja el cursor y reenvía el frame.
+- No se vuelve a maquetar la página por mover el cursor.
+- El hover de enlaces se muestra al detener el mouse (~0,2 s).
 
 ## Rueda con stick derecho
 

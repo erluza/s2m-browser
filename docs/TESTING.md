@@ -123,7 +123,47 @@ Resultado: `docs/screenshot-guestbook*.png`.
 
 Resultado: `docs/screenshot-memory.png`.
 
-### 7. CSS embebido y externo
+### 7. Formularios GET y botones
+
+1. Ctrl+L, abrir `http://theoldnet.com/lite`.
+2. Verificar que el select muestra `1996` (el `selected` del HTML) y la
+   flecha `v`.
+3. Tab hasta `Go` y Enter (o Enter directamente en el campo `url`):
+   la URL debe ser
+   `http://theoldnet.com/get?url=nintendo.com&year=1996&scripts=false&decode=false`
+   y debe cargar la página de Nintendo.
+4. Volver y Tab hasta `Search Archives`, Enter: debe pedir
+   `/find?query=the`. Si supera el límite, aparece el modal de página
+   grande, nunca el de guestbook.
+5. `Search Oldavista` debe avisar que el formulario necesita HTTPS.
+6. Confirmar que ningún botón de `/lite` muestra "Guestbook demo".
+
+Resultado: `docs/screenshot-lite.png` y
+`docs/screenshot-lite-result.png`.
+
+### 8. Enlaces de imagen
+
+1. Abrir el guestbook.
+2. Tab hasta el primer enlace (PREV) o hacer clic sobre la imagen.
+3. Enter/Cruz: debe navegar a `/guestbook?page=0`.
+4. NEXT debe navegar a `/guestbook?page=1`.
+
+Resultado: la barra de estado muestra `/guestbook?page=0` y la URL
+cambia; el hitbox cubre la imagen completa.
+
+### 9. Mouse independiente del render
+
+1. Abrir el guestbook y mover el stick izquierdo.
+2. El cursor debe moverse de inmediato sin que la página se vuelva a
+   maquetar (no hay parpadeo ni cambio de contenido).
+3. Al detenerse sobre un enlace, el hover aparece después de ~0,2 s.
+4. Con el stick derecho, el scroll sigue re-renderizando la página
+   (comportamiento esperado).
+
+Resultado: en la misma página, el cursor recorre ~130 px en 0,5 s;
+antes del cambio sólo avanzaba ~30 px en ese tiempo.
+
+### 10. CSS embebido y externo
 
 1. `./build/host/s2m-host --chrome --ppm css.ppm corpus/css-test.html`
 2. Verificar h1 rojo centrado, párrafo azul/negrita, nota verde/itálica,
@@ -136,7 +176,7 @@ Resultado: `docs/screenshot-memory.png`.
 
 Resultado: `docs/screenshot-css.png`.
 
-### 8. Mouse virtual
+### 11. Mouse virtual
 
 Requiere un pad analógico real o un gamepad SDL; con un pad mapeado a
 teclado las flechas analógicas no se mueven. Se validó con un gamepad
@@ -152,7 +192,7 @@ El click del mouse virtual se validó sobre el botón "Sign Guestbook" y el
 modal. El mouse USB real usa `ps2mouse.irx`; PCSX2 no enumeró su HID
 mouse en este entorno, así que la prueba en hardware queda pendiente.
 
-### 9. Pestañas
+### 12. Pestañas
 
 1. Ctrl+T: aparece una segunda pestaña.
 2. Ctrl+L, escribir `example.com`, Enter.
@@ -161,7 +201,7 @@ mouse en este entorno, así que la prueba en hardware queda pendiente.
 
 Resultado: `docs/screenshot-tabs.png`.
 
-### 10. Cookies y redirects
+### 13. Cookies y redirects
 
 1. Ctrl+L, escribir `http://httpbin.org/cookies/set?s2m=on`, Enter.
 2. Esperar el 302 a `/cookies`.
@@ -169,7 +209,7 @@ Resultado: `docs/screenshot-tabs.png`.
 
 Resultado: `docs/screenshot-cookies.png`.
 
-### 11. Aspecto
+### 14. Aspecto
 
 1. Ctrl+O, Aspect, Cruz: pasa a 4:3.
 2. Verificar barras negras de 40 px y layout de 640.
@@ -177,14 +217,14 @@ Resultado: `docs/screenshot-cookies.png`.
 
 Resultado: `docs/screenshot-43.png`.
 
-### 12. Emoji
+### 15. Emoji
 
 1. Ctrl+L, `s2m://index`, Enter.
 2. Verificar el título del tab con 🎮, el H1 y la línea de emoji.
 
 Resultado: `docs/screenshot-emoji.png`.
 
-### 13. Proxy JS
+### 16. Proxy JS
 
 ```sh
 python3 proxy/s2m_proxy.py --selftest

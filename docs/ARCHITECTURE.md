@@ -110,7 +110,14 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
   hitbox y una copia viva del valor.
 - Los campos de texto se editan con `g_form_edit` (`S2M_TextInput`), se
   sincronizan cada frame y se dibujan en `render.c`; Tab/R3/L3 recorren.
-- El submit sólo abre un modal de demo; no hay POST.
+- Submit: los formularios GET se convierten en una URL con todos los
+  controles exitosos (incluidos hidden y el botón activado) y navegan
+  con `s2m_url_join`. POST, formularios con textarea y el guestbook
+  quedan en modo demo; no hay POST.
+- Reset restaura los valores iniciales; los radios se agrupan por
+  nombre y formulario; el select conserva la opción `selected` y cicla.
+- Los enlaces de imagen emiten un `S2M_Link` con el tamaño de la imagen;
+  `build_links` conserva esos hitboxes y agrega los de texto.
 - `s2m_load_images` carga `body background` aparte y decodifica hasta
   4 MB; el renderer lo mosaiquea antes de tablas y texto.
 - Las tablas leen `bgcolor`, `width`, `border`, `cellspacing` y
@@ -118,6 +125,18 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
   el texto sobre blanco sea negro.
 - El presupuesto anti-freeze corta la carga antes de imágenes/red si hay
   más de 64 `<img>`, y limita HTML a 512 KB y 20.000 nodos.
+
+## Cursor independiente del frame
+
+- `g_fb` es el frame que se envía a la GS; `g_base` es una copia del
+  frame sin cursor, guardada después del compose y del swap BGR.
+- `cursor_update()` restaura el área del cursor anterior desde `g_base`,
+  dibuja el cursor nuevo y reenvía el frame; no ejecuta layout ni texto.
+- `present()` hace el compose completo, guarda `g_base`, dibuja el
+  cursor y envía. Los cambios de página, scroll, foco y modales siguen
+  usando este camino.
+- El hover de enlaces se difiere 12 frames sin movimiento; así el mouse
+  no compite con un render completo.
 
 ## Imágenes
 

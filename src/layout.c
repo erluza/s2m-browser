@@ -82,6 +82,20 @@ static void add_image(B *b, int x, int y, int w, int h,
     im->pixels = pixels;
 }
 
+static void add_link_rect(B *b, int x, int y, int w, int h, int href)
+{
+    S2M_Link *l;
+    if (href < 0 || href >= b->L->nhrefs ||
+        b->L->nlinks >= S2M_MAX_LINKS)
+        return;
+    l = &b->L->links[b->L->nlinks++];
+    l->x = (int16_t)x;
+    l->y = (int16_t)y;
+    l->w = (uint16_t)(w > 0 ? w : 0);
+    l->h = (uint16_t)(h > 0 ? h : 0);
+    l->href = b->L->hrefs[href];
+}
+
 static int href_id(B *b, S2M_Str href)
 {
     int i;
@@ -494,7 +508,7 @@ static void layout_textarea(B *b, S2M_Node *n)
     emit_word(b, s2m_str_dup(b->doc->arena, buf, o), &st, -1);
 }
 
-static void layout_img(B *b, S2M_Node *n)
+static void layout_img(B *b, S2M_Node *n, int href)
 {
     const char *alt;
     if (n->img_pixels != NULL && n->img_w > 0 && n->img_h > 0) {
@@ -514,12 +528,14 @@ static void layout_img(B *b, S2M_Node *n)
         if (dh < 1) dh = 1;
         if (b->line_used && b->x + dw > b->right)
             flush_line(b);
-        if (!b->line_used && b->line_align == 1)
-            add_image(b, b->left + (b->right - b->left - dw) / 2, b->y,
-                      dw, dh, n->img_pixels, n->img_w, n->img_h);
-        else
-            add_image(b, b->x, b->y, dw, dh, n->img_pixels, n->img_w,
+        {
+            int ix = (!b->line_used && b->line_align == 1)
+                         ? b->left + (b->right - b->left - dw) / 2
+                         : b->x;
+            add_image(b, ix, b->y, dw, dh, n->img_pixels, n->img_w,
                       n->img_h);
+            add_link_rect(b, ix, b->y, dw, dh, href);
+        }
         b->x += dw;
         if (dh > b->line_h)
             b->line_h = dh;
@@ -543,7 +559,7 @@ static void layout_img(B *b, S2M_Node *n)
             buf[o++] = *t++;
     }
     buf[o++] = ']';
-    emit_word(b, s2m_str_dup(b->doc->arena, buf, o), &st, -1);
+    emit_word(b, s2m_str_dup(b->doc->arena, buf, o), &st, href);
 }
 
 static void layout_inline_elem(B *b, S2M_Node *n, int href)
@@ -555,7 +571,7 @@ static void layout_inline_elem(B *b, S2M_Node *n, int href)
         flush_line(b);
         return;
     case S2M_TAG_IMG:
-        layout_img(b, n);
+        layout_img(b, n, href);
         return;
     case S2M_TAG_INPUT:
         layout_input(b, n);
@@ -992,6 +1008,16 @@ static int form_attr_int(S2M_Node *n, const char *name, int def)
     return any ? x : def;
 }
 
+static void copy_cstr(char *dst, size_t cap, const char *src)
+{
+    size_t n = src != NULL ? strlen(src) : 0;
+    if (n >= cap)
+        n = cap - 1;
+    if (n > 0)
+        memcpy(dst, src, n);
+    dst[n] = 0;
+}
+
 static void collect_form_node(S2M_Document *doc, S2M_Node *n)
 {
     S2M_FormField *f;
@@ -1033,15 +1059,20 @@ static void collect_form_node(S2M_Document *doc, S2M_Node *n)
         if (f->size > 80) f->size = 80;
         f->checked = s2m_attr(n, "checked") != NULL;
         if (f->type == S2M_FIELD_BUTTON) {
+            if (type != NULL && strcasecmp(type, "reset") == 0)
+                f->button_type = 1;
+            else if (type != NULL && strcasecmp(type, "button") == 0)
+                f->button_type = 2;
             v = s2m_attr_cstr(n, "value");
             if (v == NULL)
-                v = strcasecmp(type, "reset") == 0 ? "Reset" : "Submit";
+                v = f->button_type == 1 ? "Reset" : "Submit";
             snprintf(f->value, sizeof(f->value), "%s", v);
         } else if (f->type == S2M_FIELD_CHECKBOX || f->type == S2M_FIELD_RADIO) {
             v = s2m_attr_cstr(n, "value");
-            snprintf(f->value, sizeof(f->value), "%s", v != NULL ? v : "1");
-            if (!f->checked)
-                f->value[0] = 0;
+            snprintf(f->initial, sizeof(f->initial), "%s",
+                     v != NULL ? v : "1");
+            if (f->checked)
+                copy_cstr(f->value, sizeof(f->value), f->initial);
         } else {
             v = s2m_attr_cstr(n, "value");
             if (v != NULL)
@@ -1060,24 +1091,55 @@ static void collect_form_node(S2M_Document *doc, S2M_Node *n)
     } else if (n->tag == S2M_TAG_BUTTON) {
         int used = 0;
         f->type = S2M_FIELD_BUTTON;
+        type = s2m_attr_cstr(n, "type");
+        if (type != NULL && strcasecmp(type, "reset") == 0)
+            f->button_type = 1;
+        else if (type != NULL && strcasecmp(type, "button") == 0)
+            f->button_type = 2;
         form_copy_text(n, f->value, (int)sizeof(f->value), &used);
         if (used == 0)
-            snprintf(f->value, sizeof(f->value), "Submit");
+            snprintf(f->value, sizeof(f->value),
+                     f->button_type == 1 ? "Reset" : "Submit");
     } else {
         S2M_Node *c;
         f->type = S2M_FIELD_SELECT;
+        f->option_count = 0;
+        f->option_index = 0;
         for (c = n->first; c != NULL; c = c->next) {
-            if (c->type == S2M_NODE_ELEM && c->tag == S2M_TAG_OPTION) {
-                int used = 0;
-                v = s2m_attr_cstr(c, "value");
-                if (v != NULL)
-                    snprintf(f->value, sizeof(f->value), "%s", v);
-                else
-                    form_copy_text(c, f->value, (int)sizeof(f->value), &used);
-                if (s2m_attr(c, "selected") != NULL || f->value[0] != 0)
-                    break;
-            }
+            char opt[64];
+            int used = 0;
+            if (c->type != S2M_NODE_ELEM || c->tag != S2M_TAG_OPTION)
+                continue;
+            if (f->option_count >= S2M_MAX_SELECT_OPTIONS)
+                break;
+            opt[0] = 0;
+            v = s2m_attr_cstr(c, "value");
+            if (v != NULL)
+                snprintf(opt, sizeof(opt), "%s", v);
+            else
+                form_copy_text(c, opt, (int)sizeof(opt), &used);
+            snprintf(f->options[f->option_count],
+                     sizeof(f->options[f->option_count]), "%s", opt);
+            if (s2m_attr(c, "selected") != NULL)
+                f->option_index = f->option_count;
+            f->option_count++;
         }
+        if (f->option_count > 0) {
+            const char *sel = f->options[f->option_index];
+            size_t slen = strlen(sel);
+            if (slen >= sizeof(f->value))
+                slen = sizeof(f->value) - 1;
+            memcpy(f->value, sel, slen);
+            f->value[slen] = 0;
+        }
+    }
+    f->initial_checked = f->checked;
+    if (f->type == S2M_FIELD_SELECT) {
+        f->initial_option_index = f->option_index;
+        copy_cstr(f->initial, sizeof(f->initial), f->value);
+    } else if (f->type == S2M_FIELD_TEXT || f->type == S2M_FIELD_PASSWORD ||
+               f->type == S2M_FIELD_TEXTAREA) {
+        copy_cstr(f->initial, sizeof(f->initial), f->value);
     }
     idx = doc->n_forms;
     doc->n_forms++;
@@ -1106,7 +1168,6 @@ void s2m_collect_forms(S2M_Document *doc)
 static void build_links(S2M_Layout *L)
 {
     int id, i;
-    L->nlinks = 0;
     for (id = 0; id < L->nhrefs; ++id) {
         int open = 0, y = 0, x0 = 0, x1 = 0;
         for (i = 0; i <= L->nruns; ++i) {

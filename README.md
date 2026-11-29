@@ -62,6 +62,25 @@ este modal en vez de congelar la consola:
 
 ![Memoria insuficiente](docs/screenshot-memory.png)
 
+Los formularios GET de `/lite` navegan de verdad (el `Go` arma
+`/get?url=...&year=...`); los formularios POST o con mensaje siguen en
+modo demo:
+
+![Lite](docs/screenshot-lite.png)
+
+![Resultado del Go](docs/screenshot-lite-result.png)
+
+| Control HTML | Acción |
+|---|---|
+| `<a href>` (texto o imagen) | Navega a la URL resuelta; los placeholders `[alt]` también |
+| Submit de formulario GET | Navega con la query completa (hidden, select, check/radio) |
+| Enter en input de texto | Activa el primer submit del formulario |
+| Submit POST o con `<textarea>` | Modal de demo; no se envía |
+| Reset | Restaura los valores iniciales |
+| `button type=button` | Sin acción; muestra "This button has no action" |
+| Select | Muestra el `selected` y cicla opciones al activarlo |
+| Checkbox / radio | Marca/desmarca; los radios del mismo grupo son exclusivos |
+
 ## Estado
 
 - **PS2:** ELF independiente a 720x480 (16:9) con switch a un viewport 4:3
@@ -105,14 +124,25 @@ El diseño se informó con `docs/ucbrowser-java-941.md` y
   especificidad, herencia, `!important` y media queries de pantalla.
 - **Formularios HTML:** input text/password, textarea, botones,
   checkbox/radio y select; valores editables con teclado USB, teclado
-  virtual o D-pad. El botón de submit muestra un modal de demo y **no
-  hace POST**.
+  virtual o D-pad. Los formularios GET (buscadores, `Go`, selects) se
+  envían como navegación normal, incluidos los campos ocultos. Los
+  formularios POST y los que tienen un mensaje/textarea muestran un
+  modal de demo y **no se envían**. Submit, reset y botones simples se
+  distinguen; reset restaura los valores iniciales y los radios
+  respetan su grupo.
 - **Fondos y tablas:** `body background` con mosaico, `bgcolor`,
   `width`, `border`, `cellspacing`, `cellpadding`, tabla centrada y
   texto oscuro sobre cajas claras.
 - **Anti-congelado:** límite de 512 KB por página, 20.000 nodos, 4
   imágenes de contenido y 64 etiquetas `<img>`; si el sitio excede el
   presupuesto, muestra un modal en inglés y vuelve a la start page.
+- **Enlaces:** texto e imágenes dentro de `<a>` tienen hitbox propia;
+  también los placeholders `[alt]` cuando la imagen no carga. Los
+  enlaces relativos se resuelven contra la URL actual.
+- **Mouse independiente del render:** el cursor vive en una capa
+  aparte; moverlo sólo recompone el cursor y reenvía el frame, sin
+  volver a maquetar la página. El hover de enlaces se difiere hasta que
+  el mouse se detiene.
 - **Modal de error/demo:** compatible con mouse real, mouse virtual y
   D-pad; se cierra con X/Enter, clic o cualquier botón del pad.
 - Propiedades CSS aplicadas: color, font-size (escala 1x/2x),
@@ -228,7 +258,7 @@ párrafo azul en negrita):
 | Stick izquierdo | Mueve el cursor virtual; Cruz = click izquierdo |
 | Stick derecho | Rueda del mouse: scroll arriba/abajo (también mueve selección en start) |
 | Tab / R3 | Siguiente campo de formulario; Shift+Tab / L3 anterior |
-| Enter / Cruz en botón | Modal de demo, no envía el formulario |
+| Enter / Cruz en botón | GET: navega; POST/mensaje: modal demo |
 | Otro botón (con cursor virtual) | Sale del mouse virtual y ejecuta su acción normal |
 
 En PCSX2, para teclado/mouse USB: `[USB1] Type = hidkbd`,
@@ -328,8 +358,9 @@ proxy/s2m_proxy.py  proxy JS con Chromium headless
   fuentes web ni CJK.
 - **HTML5:** Hubbub construye el árbol; no hay scripts ni sandbox de
   DOM. Límite de 20.000 nodos por página.
-- **Formularios:** no se envían datos reales; el submit es un modal de
-  demo. No hay file upload, validación ni métodos POST.
+- **Formularios:** los GET se envían como URL (incluidos hidden,
+  checkbox, radio y select). Los POST y los formularios con textarea
+  quedan en modo demo. No hay file upload, validación ni envío POST.
 - **Fondos:** sólo `body background` y colores de tabla; no hay
   `background-image` CSS general ni gradientes.
 - **CSS:** libcss resuelve selectores y cascada, pero el layout sólo

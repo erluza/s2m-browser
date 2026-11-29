@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define S2M_VERSION "0.6.0"
+#define S2M_VERSION "0.6.1"
 
 /* Monospace cell. The embedded font is 8x16, baseline at row 12. */
 #define S2M_CELL_W 8
@@ -126,6 +126,7 @@ typedef struct S2M_CssBlock {
 } S2M_CssBlock;
 
 #define S2M_MAX_FIELDS 16
+#define S2M_MAX_SELECT_OPTIONS 24
 
 enum {
     S2M_FIELD_TEXT = 1,
@@ -142,8 +143,15 @@ typedef struct S2M_FormField {
     S2M_Node *node;
     char name[64];
     char value[512];
+    char initial[512];
+    char options[S2M_MAX_SELECT_OPTIONS][64];
+    int option_count;
+    int option_index;
+    int initial_option_index;
     int rows, cols, size;
     int checked;
+    int initial_checked;
+    int button_type;   /* 0 submit, 1 reset, 2 plain */
 } S2M_FormField;
 
 typedef struct S2M_Document {

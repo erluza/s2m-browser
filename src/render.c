@@ -211,8 +211,12 @@ static void draw_field(uint32_t *fb, int fbw, int fbh, const S2M_FieldRect *f,
         return;
     }
     if (f->text.len == 0) {
-        const char *ph = f->type == S2M_FIELD_TEXTAREA ? "Message" : "Text";
+        const char *ph = f->type == S2M_FIELD_TEXTAREA ? "Message" :
+                         (f->type == S2M_FIELD_SELECT ? "Select" : "Text");
         s2m_draw_text(fb, fbw, fbh, f->x + 4, y + 3, ph, 0xFF808080u);
+        if (f->type == S2M_FIELD_SELECT)
+            s2m_draw_text(fb, fbw, fbh, f->x + f->w - 12, y + 3,
+                          "v", 0xFF000000u);
         return;
     }
     n = f->text.len;
@@ -222,6 +226,9 @@ static void draw_field(uint32_t *fb, int fbw, int fbh, const S2M_FieldRect *f,
         buf[i] = (f->type == S2M_FIELD_PASSWORD) ? '*' : f->text.p[i];
     buf[n] = 0;
     s2m_draw_text(fb, fbw, fbh, f->x + 4, y + 3, buf, 0xFF000000u);
+    if (f->type == S2M_FIELD_SELECT)
+        s2m_draw_text(fb, fbw, fbh, f->x + f->w - 12, y + 3,
+                      "v", 0xFF000000u);
 }
 
 void s2m_render_theme(const S2M_Layout *l, uint32_t *fb, int fbw, int fbh,

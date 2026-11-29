@@ -56,4 +56,11 @@ void s2m_dump_layout(const S2M_Layout *l, FILE *out)
         dump_text(out, k->href);
         fputc('\n', out);
     }
+    for (i = 0; i < l->nfields; ++i) {
+        const S2M_FieldRect *f = &l->fields[i];
+        fprintf(out, "FIELD x=%d y=%d w=%d h=%d type=%d index=%d checked=%d ",
+                f->x, f->y, f->w, f->h, f->type, f->index, f->checked);
+        dump_text(out, f->text);
+        fputc('\n', out);
+    }
 }

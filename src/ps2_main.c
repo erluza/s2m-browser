@@ -29,7 +29,14 @@ enum { VIEW_START = 0, VIEW_BROWSER = 1, VIEW_OPTIONS = 2 };
 enum { SRC_NONE = 0, SRC_INDEX, SRC_ARTICLE, SRC_REMOTE };
 
 static uint32_t g_fb[GS_W * GS_H] __attribute__((aligned(64)));
+static uint32_t g_base[GS_W * GS_H] __attribute__((aligned(64)));
 static uint32_t g_scene[GS_W * GS_H] __attribute__((aligned(64)));
+static int g_base_valid;
+static int g_cursor_drawn;
+static int g_cursor_x, g_cursor_y;
+static int g_cursor_dirty;
+static int g_cursor_moved;
+static int g_hover_pending;
 static uint32_t g_page[GS_W * PAGE_H];
 static int g_content_w = GS_W;
 static int g_content_h = GS_H;
@@ -282,6 +289,7 @@ static int prepare_html(const unsigned char *data, int len, const char *url,
     if (len > 512 * 1024) {
         show_modal("Cannot load this site",
                    "The page is too large for the PS2 memory.");
+        g_status[0] = 0;
         unfocus_url();
         return -1;
     }
@@ -760,6 +768,33 @@ static void vk_press(int index)
     }
 }
 
+static void copy_text(char *dst, size_t cap, const char *src)
+{
+    size_t n = src != NULL ? strlen(src) : 0;
+    if (n >= cap)
+        n = cap - 1;
+    if (n > 0)
+        memcpy(dst, src, n);
+    dst[n] = 0;
+}
+
+static void refresh_field_rect(int index)
+{
+    S2M_FormField *f;
+    int i;
+    if (index < 0 || index >= g_doc.n_forms)
+        return;
+    f = &g_doc.forms[index];
+    for (i = 0; i < g_layout.nfields; ++i) {
+        S2M_FieldRect *r = &g_layout.fields[i];
+        if (r->index == index) {
+            r->text.p = f->value;
+            r->text.len = (int)strlen(f->value);
+            r->checked = (uint8_t)f->checked;
+        }
+    }
+}
+
 static void sync_form_edit(void)
 {
     S2M_FormField *f;
@@ -768,14 +803,8 @@ static void sync_form_edit(void)
     f = &g_doc.forms[g_form_field];
     if (f->type == S2M_FIELD_TEXT || f->type == S2M_FIELD_PASSWORD ||
         f->type == S2M_FIELD_TEXTAREA) {
-        int i;
-        snprintf(f->value, sizeof(f->value), "%s", g_form_edit.text);
-        for (i = 0; i < g_layout.nfields; ++i) {
-            if (g_layout.fields[i].index == g_form_field) {
-                g_layout.fields[i].text.p = f->value;
-                g_layout.fields[i].text.len = (int)strlen(f->value);
-            }
-        }
+        copy_text(f->value, sizeof(f->value), g_form_edit.text);
+        refresh_field_rect(g_form_field);
     }
 }
 
@@ -812,6 +841,263 @@ static void focus_form_field(int index, int open_vk)
     g_dirty = 1;
 }
 
+static S2M_Node *form_ancestor(S2M_Node *n)
+{
+    while (n != NULL) {
+        if (n->type == S2M_NODE_ELEM && n->tag == S2M_TAG_FORM)
+            return n;
+        n = n->parent;
+    }
+    return NULL;
+}
+
+static int node_has_textarea(S2M_Node *n)
+{
+    S2M_Node *c;
+    if (n == NULL)
+        return 0;
+    if (n->type == S2M_NODE_ELEM && n->tag == S2M_TAG_TEXTAREA)
+        return 1;
+    for (c = n->first; c != NULL; c = c->next)
+        if (node_has_textarea(c))
+            return 1;
+    return 0;
+}
+
+static int ci_contains(const char *hay, const char *needle)
+{
+    size_t n;
+    if (hay == NULL || needle == NULL || *needle == 0)
+        return 0;
+    n = strlen(needle);
+    for (; *hay != 0; ++hay)
+        if (strncasecmp(hay, needle, n) == 0)
+            return 1;
+    return 0;
+}
+
+static int form_is_guestbook(S2M_Node *form)
+{
+    return ci_contains(s2m_attr_cstr(form, "action"), "guestbook");
+}
+
+static S2M_FormField *field_for_node(S2M_Node *n)
+{
+    if (n == NULL || n->form_index <= 0 || n->form_index > g_doc.n_forms)
+        return NULL;
+    return &g_doc.forms[n->form_index - 1];
+}
+
+static void q_char(char *out, int cap, int *used, char ch)
+{
+    if (*used + 1 < cap) {
+        out[(*used)++] = ch;
+        out[*used] = 0;
+    }
+}
+
+static void q_encode(char *out, int cap, int *used, const char *s, int len)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    int i;
+    for (i = 0; i < len; ++i) {
+        unsigned char c = (unsigned char)s[i];
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == '-' || c == '_' ||
+            c == '.' || c == '~') {
+            q_char(out, cap, used, (char)c);
+        } else if (c == ' ') {
+            q_char(out, cap, used, '+');
+        } else {
+            q_char(out, cap, used, '%');
+            q_char(out, cap, used, hex[c >> 4]);
+            q_char(out, cap, used, hex[c & 15]);
+        }
+    }
+}
+
+static void q_pair(char *out, int cap, int *used, const char *name,
+                   const char *value, int *overflow)
+{
+    if (name == NULL || *name == 0)
+        return;
+    if (*used > 0)
+        q_char(out, cap, used, '&');
+    q_encode(out, cap, used, name, (int)strlen(name));
+    q_char(out, cap, used, '=');
+    q_encode(out, cap, used, value != NULL ? value : "",
+             value != NULL ? (int)strlen(value) : 0);
+    if (*used >= cap - 1)
+        *overflow = 1;
+}
+
+static void form_query_walk(S2M_Node *n, S2M_Node *button, char *out, int cap,
+                            int *used, int *overflow)
+{
+    S2M_Node *c;
+    if (n == NULL)
+        return;
+    if (n->type == S2M_NODE_ELEM) {
+        if (n->tag == S2M_TAG_INPUT) {
+            const char *type = s2m_attr_cstr(n, "type");
+            const char *name = s2m_attr_cstr(n, "name");
+            S2M_FormField *f = field_for_node(n);
+            if (name == NULL || *name == 0)
+                return;
+            if (type == NULL)
+                type = "text";
+            if (strcasecmp(type, "hidden") == 0) {
+                q_pair(out, cap, used, name,
+                       s2m_attr_cstr(n, "value"), overflow);
+            } else if (strcasecmp(type, "checkbox") == 0 ||
+                       strcasecmp(type, "radio") == 0) {
+                int checked = f != NULL ? f->checked :
+                              (s2m_attr(n, "checked") != NULL);
+                if (checked)
+                    q_pair(out, cap, used, name,
+                           f != NULL && f->value[0] != 0 ? f->value : "on",
+                           overflow);
+            } else if (strcasecmp(type, "submit") == 0 ||
+                       strcasecmp(type, "button") == 0 ||
+                       strcasecmp(type, "reset") == 0 ||
+                       strcasecmp(type, "image") == 0) {
+                if (n == button)
+                    q_pair(out, cap, used, name,
+                           f != NULL ? f->value : s2m_attr_cstr(n, "value"),
+                           overflow);
+            } else {
+                q_pair(out, cap, used, name,
+                       f != NULL ? f->value : s2m_attr_cstr(n, "value"),
+                       overflow);
+            }
+            return;
+        }
+        if (n->tag == S2M_TAG_TEXTAREA || n->tag == S2M_TAG_SELECT) {
+            const char *name = s2m_attr_cstr(n, "name");
+            S2M_FormField *f = field_for_node(n);
+            if (name != NULL && *name != 0)
+                q_pair(out, cap, used, name, f != NULL ? f->value : "",
+                       overflow);
+            return;
+        }
+        if (n->tag == S2M_TAG_BUTTON) {
+            const char *name = s2m_attr_cstr(n, "name");
+            if (n == button && name != NULL && *name != 0) {
+                const char *v = s2m_attr_cstr(n, "value");
+                S2M_FormField *f = field_for_node(n);
+                q_pair(out, cap, used, name,
+                       v != NULL ? v : (f != NULL ? f->value : ""),
+                       overflow);
+            }
+            return;
+        }
+    }
+    for (c = n->first; c != NULL; c = c->next)
+        form_query_walk(c, button, out, cap, used, overflow);
+}
+
+static void select_cycle(int index)
+{
+    S2M_FormField *f = &g_doc.forms[index];
+    if (f->option_count <= 0)
+        return;
+    f->option_index = (f->option_index + 1) % f->option_count;
+    {
+        const char *sel = f->options[f->option_index];
+        size_t slen = strlen(sel);
+        if (slen >= sizeof(f->value))
+            slen = sizeof(f->value) - 1;
+        memcpy(f->value, sel, slen);
+        f->value[slen] = 0;
+    }
+    refresh_field_rect(index);
+    g_dirty = 1;
+}
+
+static void submit_get_form(S2M_FormField *button, S2M_Node *form)
+{
+    char action[1024];
+    char query[2048];
+    char target[3072];
+    char resolved[3072];
+    const char *a;
+    char *hash;
+    int used = 0, overflow = 0;
+    a = s2m_attr_cstr(form, "action");
+    if (a == NULL || *a == 0)
+        a = g_url;
+    snprintf(action, sizeof(action), "%s", a);
+    hash = strchr(action, '#');
+    if (hash != NULL)
+        *hash = 0;
+    form_query_walk(form, button->node, query, (int)sizeof(query), &used,
+                    &overflow);
+    if (overflow) {
+        show_modal("Form too large",
+                   "This form has too many values for the PS2 memory.");
+        return;
+    }
+    if (used > 0) {
+        snprintf(target, sizeof(target), "%s%s%s", action,
+                 strchr(action, '?') != NULL ? "&" : "?", query);
+    } else {
+        snprintf(target, sizeof(target), "%s", action);
+    }
+    if (s2m_url_join(g_url, target, resolved, (int)sizeof(resolved)) != 0) {
+        set_status("Bad form URL");
+        return;
+    }
+    if (strncasecmp(resolved, "https://", 8) == 0) {
+        show_modal("HTTPS not available",
+                   "This form needs HTTPS. Enable the S2M proxy.");
+        return;
+    }
+    navigate_url(resolved, 1);
+}
+
+static int form_submit_button(S2M_Node *form)
+{
+    int i;
+    for (i = 0; i < g_doc.n_forms; ++i) {
+        S2M_FormField *f = &g_doc.forms[i];
+        if (f->type == S2M_FIELD_BUTTON && f->button_type == 0 &&
+            form_ancestor(f->node) == form)
+            return i;
+    }
+    return -1;
+}
+
+static void reset_form(S2M_Node *form)
+{
+    int i;
+    for (i = 0; i < g_doc.n_forms; ++i) {
+        S2M_FormField *f = &g_doc.forms[i];
+        if (form_ancestor(f->node) != form)
+            continue;
+        if (f->type == S2M_FIELD_TEXT || f->type == S2M_FIELD_PASSWORD ||
+            f->type == S2M_FIELD_TEXTAREA) {
+            copy_text(f->value, sizeof(f->value), f->initial);
+        } else if (f->type == S2M_FIELD_CHECKBOX ||
+                   f->type == S2M_FIELD_RADIO) {
+            f->checked = f->initial_checked;
+            copy_text(f->value, sizeof(f->value),
+                      f->checked ? f->initial : "");
+        } else if (f->type == S2M_FIELD_SELECT) {
+            if (f->option_count > 0) {
+                f->option_index = f->initial_option_index;
+                copy_text(f->value, sizeof(f->value), f->initial);
+            }
+        } else {
+            continue;
+        }
+        refresh_field_rect(i);
+    }
+    g_form_field = -1;
+    g_form_edit.focused = 0;
+    vk_close();
+    g_dirty = 1;
+}
+
 static void form_activate(int index)
 {
     S2M_FormField *f;
@@ -819,22 +1105,80 @@ static void form_activate(int index)
         return;
     f = &g_doc.forms[index];
     if (f->type == S2M_FIELD_BUTTON) {
-        show_modal("Guestbook demo",
-                   "This is a demo: no message was sent.");
+        S2M_Node *form = form_ancestor(f->node);
+        const char *method = form != NULL
+                                 ? s2m_attr_cstr(form, "method") : NULL;
+        if (form == NULL) {
+            show_modal("Form demo",
+                       "This button has no form to submit.");
+            return;
+        }
+        if (f->button_type == 2) {
+            set_status("This button has no action");
+            return;
+        }
+        if (f->button_type == 1) {
+            reset_form(form);
+            return;
+        }
+        if (form_is_guestbook(form)) {
+            show_modal("Guestbook demo",
+                       "This is a demo: no message was sent.");
+            return;
+        }
+        if (node_has_textarea(form)) {
+            show_modal("Form demo",
+                       "This demo does not send message forms.");
+            return;
+        }
+        if (method != NULL && strcasecmp(method, "post") == 0) {
+            show_modal("Form demo",
+                       "This demo does not submit POST forms.");
+            return;
+        }
+        submit_get_form(f, form);
+        return;
+    }
+    if (f->type == S2M_FIELD_SELECT) {
+        if (g_form_field == index) {
+            select_cycle(index);
+        } else {
+            if (g_form_field >= 0)
+                sync_form_edit();
+            g_form_field = index;
+            g_form_edit.focused = 0;
+            vk_close();
+            g_dirty = 1;
+        }
         return;
     }
     if (f->type == S2M_FIELD_CHECKBOX || f->type == S2M_FIELD_RADIO) {
-        int i;
-        f->checked = !f->checked;
-        if (f->checked)
-            snprintf(f->value, sizeof(f->value), "1");
-        else
-            f->value[0] = 0;
-        g_form_field = index;
-        for (i = 0; i < g_layout.nfields; ++i) {
-            if (g_layout.fields[i].index == index)
-                g_layout.fields[i].checked = (uint8_t)f->checked;
+        if (f->type == S2M_FIELD_RADIO) {
+            if (!f->checked) {
+                S2M_Node *form = form_ancestor(f->node);
+                int i;
+                for (i = 0; i < g_doc.n_forms; ++i) {
+                    S2M_FormField *o = &g_doc.forms[i];
+                    if (o != f && o->type == S2M_FIELD_RADIO &&
+                        strcmp(o->name, f->name) == 0 &&
+                        form_ancestor(o->node) == form && o->checked) {
+                        o->checked = 0;
+                        o->value[0] = 0;
+                        refresh_field_rect(i);
+                    }
+                }
+                f->checked = 1;
+                copy_text(f->value, sizeof(f->value),
+                          f->initial[0] != 0 ? f->initial : "1");
+            }
+        } else {
+            f->checked = !f->checked;
+            copy_text(f->value, sizeof(f->value),
+                      f->checked ? (f->initial[0] != 0 ? f->initial : "1")
+                                 : "");
         }
+        g_form_field = index;
+        refresh_field_rect(index);
         g_dirty = 1;
         return;
     }
@@ -1141,7 +1485,7 @@ static void handle_key(S2M_InputEvent *e)
         return;
     }
     if (g_modal_lock > 0) {
-        if (e->key == S2M_KEY_CHAR)
+        if (e->key == S2M_KEY_CHAR && !e->ctrl)
             return;
         g_modal_lock = 0;
     }
@@ -1270,6 +1614,14 @@ static void handle_key(S2M_InputEvent *e)
             return;
         }
         if (e->key == S2M_KEY_ENTER) {
+            if (f->type == S2M_FIELD_TEXT ||
+                f->type == S2M_FIELD_PASSWORD) {
+                int bi = form_submit_button(form_ancestor(f->node));
+                if (bi >= 0) {
+                    form_activate(bi);
+                    return;
+                }
+            }
             form_activate(g_form_field);
             return;
         }
@@ -1540,7 +1892,7 @@ static void handle_mouse_move(int x, int y)
         int li = link_at(x, y);
         if (li != g_selected) {
             g_selected = li;
-            g_dirty = 1;
+            g_hover_pending = 12;
         }
     }
 }
@@ -1595,7 +1947,8 @@ static void vmouse_update(const struct padButtonStatus *pad)
     if (g_vmouse_y < 0) g_vmouse_y = 0;
     if (g_vmouse_y >= GS_H) g_vmouse_y = GS_H - 1;
     handle_mouse_move(g_vmouse_x, g_vmouse_y);
-    g_dirty = 1;
+    g_cursor_moved = 1;
+    g_cursor_dirty = 1;
 }
 
 static void wheel_scroll(int dir)
@@ -1857,9 +2210,8 @@ static void swap_bgr(void)
     }
 }
 
-static void upload_frame(void)
+static void send_frame(void)
 {
-    swap_bgr();
     gsKit_texture_send_inline(g_gs, (u32 *)g_fb, GS_W, GS_H, g_tex.Vram,
                               GS_PSM_CT32, GS_W / 64, 0);
     gsKit_clear(g_gs, GS_SETREG_RGBAQ(0, 0, 0, 0, 0));
@@ -1867,6 +2219,12 @@ static void upload_frame(void)
                               GS_W, GS_H, 1, 0x80808080);
     gsKit_queue_exec(g_gs);
     gsKit_vsync_nowait();
+}
+
+static void upload_frame(void)
+{
+    swap_bgr();
+    send_frame();
 }
 
 static void fill_chrome_tabs(S2M_ChromeState *st)
@@ -1954,20 +2312,79 @@ static void compose(void)
                    &g_scene[yy * g_content_w],
                    (size_t)g_content_w * sizeof(uint32_t));
     }
-    if (g_vmouse_on)
-        s2m_ui_cursor(g_fb, GS_W, GS_H, g_vmouse_x + g_off_x, g_vmouse_y);
-    else if (g_input.mouse_present)
-        s2m_ui_cursor(g_fb, GS_W, GS_H, g_input.mouse_x, g_input.mouse_y);
     if (g_modal)
         s2m_ui_modal_draw(g_fb, GS_W, GS_H, g_modal_title, g_modal_msg,
                           g_profile.settings.dark);
 }
 
+static int cursor_pos(int *x, int *y)
+{
+    if (g_vmouse_on) {
+        *x = g_vmouse_x + g_off_x;
+        *y = g_vmouse_y;
+        return 1;
+    }
+    if (g_input.mouse_present) {
+        *x = g_input.mouse_x;
+        *y = g_input.mouse_y;
+        return 1;
+    }
+    return 0;
+}
+
+static void cursor_restore(void)
+{
+    int x0 = g_cursor_x - 2, y0 = g_cursor_y - 2;
+    int x1 = g_cursor_x + 18, y1 = g_cursor_y + 20;
+    int y;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= GS_W) x1 = GS_W - 1;
+    if (y1 >= GS_H) y1 = GS_H - 1;
+    if (x1 < x0 || y1 < y0)
+        return;
+    for (y = y0; y <= y1; ++y)
+        memcpy(&g_fb[y * GS_W + x0], &g_base[y * GS_W + x0],
+               (size_t)(x1 - x0 + 1) * sizeof(uint32_t));
+}
+
+static void cursor_draw(void)
+{
+    int x, y;
+    if (g_cursor_drawn)
+        cursor_restore();
+    g_cursor_drawn = 0;
+    if (!cursor_pos(&x, &y))
+        return;
+    s2m_ui_cursor(g_fb, GS_W, GS_H, x, y);
+    g_cursor_drawn = 1;
+    g_cursor_x = x;
+    g_cursor_y = y;
+}
+
+static void cursor_update(void)
+{
+    if (!g_base_valid) {
+        g_dirty = 1;
+        return;
+    }
+    cursor_draw();
+    send_frame();
+    g_cursor_dirty = 0;
+}
+
 static void present(void)
 {
     compose();
-    upload_frame();
+    swap_bgr();
+    memcpy(g_base, g_fb, sizeof(g_fb));
+    g_base_valid = 1;
+    g_cursor_drawn = 0;
+    cursor_draw();
+    send_frame();
     g_dirty = 0;
+    g_cursor_dirty = 0;
+    g_hover_pending = 0;
 }
 
 static void loading_step(int progress, const char *stage, const char *detail)
@@ -2130,6 +2547,7 @@ int main(int argc, char **argv)
     while (!g_quit) {
         int j;
         unsigned short pressed = 0;
+        g_cursor_moved = 0;
         s2m_input_poll(&g_input);
         for (j = 0; j < g_input.nevents; ++j)
             handle_key(&g_input.events[j]);
@@ -2156,6 +2574,8 @@ int main(int argc, char **argv)
             int mx = g_input.mouse_x - g_off_x;
             if (mx >= 0 && mx < g_content_w)
                 handle_mouse_move(mx, g_input.mouse_y);
+            g_cursor_moved = 1;
+            g_cursor_dirty = 1;
         }
         if (g_input.mouse_wheel != 0) {
             if (g_view == VIEW_BROWSER) {
@@ -2177,9 +2597,16 @@ int main(int argc, char **argv)
             g_form_edit.blink = ((i++ / 30) & 1) ? 1 : 0;
         }
 
+        if (g_hover_pending > 0 && !g_cursor_moved) {
+            g_hover_pending--;
+            if (g_hover_pending == 0)
+                g_dirty = 1;
+        }
         if (g_dirty) {
             clamp_scroll();
             present();
+        } else if (g_cursor_dirty) {
+            cursor_update();
         }
         DelayThread(16000);
     }
