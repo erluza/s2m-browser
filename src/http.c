@@ -250,7 +250,9 @@ static char *dechunk(const char *body, int len, int *out_len)
     return out;
 }
 
-static int http_once(const char *url, S2M_HttpResponse *r, char *next_url,
+static int http_once(const char *method, const char *url,
+                     const char *req_body, int req_body_len,
+                     S2M_HttpResponse *r, char *next_url,
                      int next_cap, char *err, int errcap)
 {
     Url u;
@@ -273,17 +275,32 @@ static int http_once(const char *url, S2M_HttpResponse *r, char *next_url,
     if (fd < 0)
         return -1;
     reqlen = snprintf(req, sizeof(req),
-                      "GET %s HTTP/1.1\r\n"
+                      "%s %s HTTP/1.1\r\n"
                       "Host: %s%s%s\r\n"
                       "User-Agent: S2M/%s\r\n"
                       "Accept: text/html,text/plain;q=0.9,*/*;q=0.1\r\n"
                       "Accept-Encoding: identity\r\n"
-                      "Connection: close\r\n\r\n",
-                      u.path, u.host,
+                      "Connection: close\r\n",
+                      method, u.path, u.host,
                       strcmp(u.port, "80") == 0 ? "" : ":",
                       strcmp(u.port, "80") == 0 ? "" : u.port,
                       S2M_VERSION);
+    if (req_body_len >= 0 && reqlen > 0 && reqlen < (int)sizeof(req)) {
+        reqlen += snprintf(req + reqlen, sizeof(req) - (size_t)reqlen,
+                           "Content-Type: application/x-www-form-urlencoded\r\n"
+                           "Content-Length: %d\r\n", req_body_len);
+    }
+    if (reqlen > 0 && reqlen < (int)sizeof(req))
+        reqlen += snprintf(req + reqlen, sizeof(req) - (size_t)reqlen, "\r\n");
+    if (reqlen >= (int)sizeof(req))
+        reqlen = (int)sizeof(req) - 1;
     if (send_all(fd, req, reqlen) != 0) {
+        close(fd);
+        snprintf(err, (size_t)errcap, "send failed");
+        return -1;
+    }
+    if (req_body_len > 0 &&
+        send_all(fd, req_body, req_body_len) != 0) {
         close(fd);
         snprintf(err, (size_t)errcap, "send failed");
         return -1;
@@ -418,7 +435,8 @@ int s2m_http_get(const char *url, S2M_HttpResponse *r, char *err, int errcap)
     strcpy(current, url);
     for (;;) {
         next[0] = 0;
-        if (http_once(current, r, next, (int)sizeof(next), err, errcap) != 0)
+        if (http_once("GET", current, NULL, -1, r, next,
+                      (int)sizeof(next), err, errcap) != 0)
             return -1;
         if (r->status == 301 || r->status == 302 || r->status == 303 ||
             r->status == 307 || r->status == 308) {
@@ -437,6 +455,58 @@ int s2m_http_get(const char *url, S2M_HttpResponse *r, char *err, int errcap)
                 return -1;
             }
             snprintf(current, sizeof(current), "%s", joined);
+            continue;
+        }
+        return 0;
+    }
+}
+
+int s2m_http_post(const char *url, const char *body, S2M_HttpResponse *r,
+                  char *err, int errcap)
+{
+    char current[1024];
+    int redirects = 0;
+    const char *method = "POST";
+    const char *payload = body != NULL ? body : "";
+    int payload_len = (int)strlen(payload);
+    char next[1024];
+    if (r == NULL || url == NULL)
+        return -1;
+    memset(r, 0, sizeof(*r));
+    if ((int)strlen(url) >= (int)sizeof(current)) {
+        snprintf(err, (size_t)errcap, "URL too long");
+        return -1;
+    }
+    strcpy(current, url);
+    for (;;) {
+        next[0] = 0;
+        if (http_once(method, current, payload, payload_len, r, next,
+                      (int)sizeof(next), err, errcap) != 0)
+            return -1;
+        if (r->status == 301 || r->status == 302 || r->status == 303 ||
+            r->status == 307 || r->status == 308) {
+            char joined[1024];
+            int was_post = strcmp(method, "POST") == 0;
+            int keep_post = r->status == 307 || r->status == 308;
+            s2m_http_free(r);
+            if (next[0] == 0) {
+                snprintf(err, (size_t)errcap, "redirect without Location");
+                return -1;
+            }
+            if (s2m_url_join(current, next, joined, (int)sizeof(joined)) != 0) {
+                snprintf(err, (size_t)errcap, "bad redirect URL");
+                return -1;
+            }
+            if (++redirects > 5) {
+                snprintf(err, (size_t)errcap, "too many redirects");
+                return -1;
+            }
+            snprintf(current, sizeof(current), "%s", joined);
+            if (was_post && !keep_post) {
+                method = "GET";
+                payload = "";
+                payload_len = -1;
+            }
             continue;
         }
         return 0;

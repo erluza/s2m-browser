@@ -313,9 +313,9 @@ static const char *display_url(const char *url)
     return url;
 }
 
-void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st)
+void s2m_hull_draw(uint32_t *fb, int w, int h, const S2M_HullState *st)
 {
-    int toolbar_y = S2M_CHROME_TABS_H;
+    int toolbar_y = S2M_HULL_TABS_H;
     int icon_y = toolbar_y + 12;
     const char *title = st->tab_title != NULL && st->tab_title[0] != 0
                             ? st->tab_title
@@ -323,7 +323,7 @@ void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st)
     const char *url = display_url(st->url);
 
     /* Tab strip. */
-    fill_rect(fb, w, h, 0, 0, w, S2M_CHROME_TABS_H, C_FRAME);
+    fill_rect(fb, w, h, 0, 0, w, S2M_HULL_TABS_H, C_FRAME);
     {
         int n = st->tab_count;
         int i;
@@ -343,10 +343,10 @@ void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st)
         }
         s2m_draw_icon(fb, w, h, 8 + n * 148, 9, S2M_ICON_PLUS, C_DIM);
     }
-    fill_rect(fb, w, h, 0, S2M_CHROME_TABS_H - 1, w, 1, C_BORDER);
+    fill_rect(fb, w, h, 0, S2M_HULL_TABS_H - 1, w, 1, C_BORDER);
 
     /* Toolbar. */
-    fill_rect(fb, w, h, 0, toolbar_y, w, S2M_CHROME_TOOLBAR_H, C_TOOLBAR);
+    fill_rect(fb, w, h, 0, toolbar_y, w, S2M_HULL_TOOLBAR_H, C_TOOLBAR);
     s2m_draw_icon(fb, w, h, 12, icon_y, S2M_ICON_BACK,
                   st->can_back ? C_TEXT : C_DISABLED);
     s2m_draw_icon(fb, w, h, 40, icon_y, S2M_ICON_FORWARD,
@@ -372,7 +372,7 @@ void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st)
                   st->starred ? S2M_ICON_STAR : S2M_ICON_STAR_OUTLINE,
                   st->starred ? C_STAR : C_DIM);
     s2m_draw_icon(fb, w, h, w - 40, icon_y + 2, S2M_ICON_MENU, C_DIM);
-    fill_rect(fb, w, h, 0, S2M_CHROME_H - 1, w, 1, C_BORDER);
+    fill_rect(fb, w, h, 0, S2M_HULL_H - 1, w, 1, C_BORDER);
 
     if (st->menu_open) {
         static const char *items[S2M_MENU_ITEMS] = {
@@ -381,7 +381,7 @@ void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st)
             "Close tab", "Exit"
         };
         int mx = w - S2M_MENU_W - 8;
-        int my = S2M_CHROME_H + 4;
+        int my = S2M_HULL_H + 4;
         int mh = S2M_MENU_ITEMS * S2M_MENU_ITEM_H + 8;
         int i;
         fill_round(fb, w, h, mx, my, S2M_MENU_W, mh, 8, C_BORDER);
@@ -400,7 +400,7 @@ void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st)
         }
     }
 
-    /* Link status bubble, like Chrome's bottom-left target preview. */
+    /* Link status bubble, like Hull's bottom-left target preview. */
     if (st->link_url != NULL && st->link_url[0] != 0) {
         int tw = s2m_ui_text_width(st->link_url, 0);
         int bw = tw + 24;

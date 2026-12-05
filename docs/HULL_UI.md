@@ -1,8 +1,9 @@
-# Chrome UI, pestañas, teclado virtual y aspecto
+# Hull UI, pestañas, teclado virtual y aspecto
 
-La barra superior imita el chrome oscuro de Chrome. El layout base es
-720x480 (16:9); en 4:3 se usa un viewport de 640 px centrado. La
-referencia visual fue Chrome en modo oscuro.
+La barra superior define el hull oscuro propio de S2M Browser. El
+layout base es 720x480 (16:9); en 4:3 se usa un viewport de 640 px
+centrado. "Hull" es la denominación ficticia de la carcasa del
+navegador: no imita la interfaz de ningún producto existente.
 
 ## Geometría
 
@@ -28,7 +29,7 @@ referencia visual fue Chrome en modo oscuro.
 ### 4:3 (640x480 dentro de 720x480)
 
 - `g_content_w = 640`, `g_off_x = 40`.
-- Todo el chrome, la página y el VK se dibujan a 640 de ancho.
+- Todo el hull, la página y el VK se dibujan a 640 de ancho.
 - Las columnas 0..39 y 680..719 del framebuffer quedan negras.
 - El mouse resta `g_off_x` antes de hacer hit testing.
 - El scrollbar y los campos usan `w = 640`; no se estiran.
@@ -73,7 +74,7 @@ Font Awesome Free 6.x (CC BY 4.0). Se dibujan con `s2m_draw_icon`.
   256 glifos Latin-1, 4 bits de alpha, regular y bold. El layout usa 8 px
   por carácter y 16 px de alto.
 - **Emoji:** `assets/emoji16.h`, Noto Color Emoji 16x16, 76 code points.
-  El texto guarda `0x1F <índice+1>`; render, layout y chrome lo tratan como
+  El texto guarda `0x1F <índice+1>`; render, layout y hull lo tratan como
   un glifo de 16x16.
 - Las fuentes se regeneran con `tools/gen_fonts.py` y
   `tools/gen_emoji.py` (ver `docs/FONTS.md`).
@@ -89,13 +90,13 @@ Font Awesome Free 6.x (CC BY 4.0). Se dibujan con `s2m_draw_icon`.
 - El favicon es un globo; el cierre es una X a la derecha.
 - Al cerrar la última pestaña se vuelve al index, sin salir de la app.
 
-## Estados del chrome
+## Estados del hull
 
 - `can_back` / `can_forward`: habilitan o atenúan las flechas.
 - `loading`: pinta la recarga en azul (reservado; las páginas embebidas
   son instantáneas).
 - `starred`: alterna estrella sólida amarilla / contorno.
-- `link_url`: muestra la burbuja inferior izquierda, como Chrome al pasar
+- `link_url`: muestra la burbuja inferior izquierda, como Hull al pasar
   el mouse por un enlace.
 
 ## Omnibox editable
@@ -153,7 +154,7 @@ No hace falta un mouse USB para apuntar y clickear:
 
 - mover el **stick izquierdo** (analógico) muestra un cursor y lo desplaza;
 - **Cruz** hace click izquierdo en la posición del cursor;
-- el click funciona en enlaces, chrome, bookmarks, opciones, scrollbar y
+- el click funciona en enlaces, hull, bookmarks, opciones, scrollbar y
   teclas del VK;
 - **Círculo** sale del modo sin recargar ni cerrar nada;
 - cualquier otro botón (D-pad, Select, etc.) sale del modo y ejecuta su
@@ -179,8 +180,9 @@ y Exit. Se dibuja debajo del toolbar, con el ítem seleccionado resaltado.
 
 - Los formularios GET navegan con query (incluidos hidden, select,
   checkbox/radio y el botón con nombre).
-- POST y formularios con mensaje muestran un modal de demo; el guestbook
-  conserva su mensaje específico y nunca hace POST.
+- El guestbook hace POST real (`application/x-www-form-urlencoded`).
+- El resto de POST y los formularios con mensaje muestran un modal de
+  demo; ningún control abre ya el modal genérico del guestbook.
 - Reset restaura valores; los radios se desmarcan por grupo; el select
   cicla opciones.
 - Los enlaces de imagen tienen hitbox propia.
@@ -188,7 +190,8 @@ y Exit. Se dibuja debajo del toolbar, con el ítem seleccionado resaltado.
 
 - Los campos de formulario se dibujan como cajas con foco azul.
 - Tab/R3/L3 recorren campos; Enter/Cruz activa el botón.
-- El botón de submit abre un modal de demo y no envía datos.
+- Cada control tiene una acción: el guestbook envía POST; los demás
+  submits GET navegan y los POST/mensaje muestran un modal de demo.
 - El modal de memoria/error se cierra con D-pad, mouse real/virtual,
   Enter o clic.
 
@@ -224,19 +227,19 @@ El stick analógico derecho funciona como rueda del mouse:
 ## Previsualizar sin PS2
 
 ```sh
-./build/host/s2m-host --chrome --select 0 --ppm chrome.ppm corpus/index.html
+./build/host/s2m-host --hull --select 0 --ppm hull.ppm corpus/index.html
 ./build/host/s2m-host --ui start --ppm start.ppm
 ./build/host/s2m-host --ui options --ppm options.ppm
 ./build/host/s2m-host --ui loading --ppm loading.ppm
 ```
 
 `--select 0` elige el primer enlace para ver la burbuja y el recuadro de
-foco. El PPM se convierte con `ffmpeg -i chrome.ppm chrome.png`.
+foco. El PPM se convierte con `ffmpeg -i hull.ppm hull.png`.
 
-## Diferencias deliberadas con Chrome
+## Límites deliberados del hull
 
 - Cuatro pestañas, sin barra de título de sistema.
 - Sin animaciones ni sombras; píxeles planos para GS.
 - Sin edición de marcadores más allá de agregar/borrar.
-- El fondo de página es oscuro por defecto para integrarse con el chrome.
+- El fondo de página es oscuro por defecto para integrarse con el hull.
 - El switch 4:3 es de viewport, no de modo de video.

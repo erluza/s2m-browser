@@ -9,7 +9,7 @@ concreta. El estado es el del repositorio, no una promesa.
 |---|---|---|
 | `KM310/ps2browser` (MIT) | Idea de páginas de prueba; confirmación de que un cliente HTTP/parser simple entra en PS2 | Es un binario para **PS2 Linux Kit**, con renderer de terminal, parser de ~100 líneas y un "JS VM" que sólo imprime el script. No se integró código. |
 | `OptiCraftHeritage` (MIT) | Contrato de entrada USB (`usbd`/`ps2kbd`/`ps2mouse` + HID), semántica de edición de `GuiTextField`, separación de opciones/persistencia | No se copió el motor de Minecraft ni su UI. |
-| `uc_browser_java_160302.jar` | Diseño de referencia: texto primero, memoria acotada, chrome de navegador | No se usó bytecode propietario. |
+| `uc_browser_java_160302.jar` | Diseño de referencia: texto primero, memoria acotada, hull de navegador | No se usó bytecode propietario. |
 
 **Aceptación:** `docs/PS2BROWSER_AUDIT.md` y `docs/ucbrowser-java-941.md`.
 
@@ -30,7 +30,7 @@ completar los pasos.
 
 - Página nativa con logo, título, campo de dirección y bookmarks.
 - Los bookmarks se abren con pad, teclado o mouse.
-- El título de pestaña y la URL del chrome cambian con la página.
+- El título de pestaña y la URL del hull cambian con la página.
 - El index embebido incluye emoji, tablas, listas y formulario.
 
 **Aceptación:** `docs/screenshot-ps2.png`; abrir CERN y S2M index.
@@ -76,7 +76,7 @@ Enter del VK cargó la página; también se editó Home URL y Proxy.
 
 - Hasta cuatro pestañas con estado independiente: URL, título, fuente,
   scroll, enlace seleccionado, historial y buffer HTML.
-- Nueva pestaña con `+`, Ctrl+T o desde el chrome.
+- Nueva pestaña con `+`, Ctrl+T o desde el hull.
 - Cierre con la X de la pestaña, Ctrl+W o la X del strip.
 - Cambio con clic, Ctrl+Tab, Ctrl+Shift+Tab, L3/R3.
 - El título de cada pestaña se actualiza con la página.
@@ -109,7 +109,7 @@ memoria):
 - **Bookmarks:** agregar la página actual, abrir, borrar con X o Cuadrado.
 - **History:** abrir entradas, borrar todo.
 - **About:** versión, red real, storage real, conteos.
-- La estrella del chrome refleja si la URL actual está guardada.
+- La estrella del hull refleja si la URL actual está guardada.
 
 **Aceptación:** `docs/screenshot-options.png`; bookmarks/history en
 `bookmarks.txt`/`history.txt`; reset limpia cookies.
@@ -122,7 +122,7 @@ memoria):
   bold. 191 glifos.
 - Emoji Noto Color Emoji 16x16, 76 code points, con alpha y color.
 - Decodificador UTF-8 → Latin-1 que convierte emoji a tokens de dos bytes
-  `0x1F <índice+1>`; layout, render y chrome entienden el token.
+  `0x1F <índice+1>`; layout, render y hull entienden el token.
 - Generadores versionados en `tools/gen_fonts.py` y
   `tools/gen_emoji.py`; licencias OFL en `assets/OFL.txt`.
 
@@ -132,9 +132,9 @@ emoji; `docs/FONTS.md`.
 ## Fase 8 — 16:9 real y switch a 4:3
 
 - Salida GS `DTV_480P` 720x480 no entrelazada, sin doble buffer.
-- Viewport 16:9 de 720 px: chrome, página y VK usan todo el ancho.
+- Viewport 16:9 de 720 px: hull, página y VK usan todo el ancho.
 - Viewport 4:3 de 640 px centrado con barras negras de 40 px; layout,
-  chrome, VK, mouse y scrollbar se recalculan al ancho de 640.
+  hull, VK, mouse y scrollbar se recalculan al ancho de 640.
 - El setting `aspect` se guarda y se aplica al arrancar.
 - No se cambia el modo GS a 640x480: el switch es de viewport, no de
   señal. Documentado como límite.
@@ -246,6 +246,9 @@ entidades; test en `s2m-tests`; `docs/screenshot-html5.png`.
 `docs/screenshot-guestbook-form.png`,
 `docs/screenshot-guestbook-demo.png` y `docs/screenshot-memory.png`.
 
+> Actualización 0.6.2: el guestbook dejó de mostrar el modal y ahora hace
+> POST real. Ver Fase 16.
+
 ## Fase 15 — Controles HTTP y cursor independiente
 
 Objetivo: que cualquier control de una página HTTP tenga una acción
@@ -262,9 +265,9 @@ FPS de la página.
 - **Submit GET:** se juntan todos los controles exitosos del `<form>`
   (text, password, textarea, select, checkbox/radio marcados, hidden y
   el botón activado con nombre), se codifican como query y se navega.
-- **Submit POST:** no se envía; modal "Form demo".
+- **Submit POST:** modal "Form demo"; el guestbook se exceptúa y hace
+  POST real desde la Fase 16.
 - **Formularios con mensaje/textarea:** no se envían; modal de demo.
-  El guestbook conserva "Guestbook demo / no message was sent".
 - **Reset:** restaura valores iniciales, checks y opción seleccionada.
 - **Botón simple:** no dispara submit; estado "This button has no action".
 - **Select:** muestra el `selected` real y cicla opciones al activarlo.
@@ -293,20 +296,42 @@ FPS de la página.
   página de Nintendo. `Search Archives` navega a `/find?query=the`
   (si supera 512 KB, modal de página grande, nunca el modal de guestbook).
 - `Search Oldavista` avisa que necesita HTTPS.
-- Guestbook: submit sigue mostrando el modal de demo; no hay POST.
+- Guestbook: POST real desde la Fase 16.
 - PREV/NEXT del guestbook son enlaces clicables (imagen dentro de `<a>`).
 - En el guestbook, mover el stick izquierdo desplaza el cursor sin
   re-renderizar la página; medición: ~130 px en 0,5 s frente a ~30 px
   antes del cambio.
 - `s2m-tests` y ASAN sin errores; build PS2 sin warnings nuevos.
 
+## Fase 16 — POST real, licencia y S2M Hull (0.6.2)
+
+- **Guestbook con POST real:** `application/x-www-form-urlencoded`,
+  `Content-Length`, cookies y redirecciones. El cuerpo se arma con
+  `form_query_walk` (texto, textarea, select, check/radio, hidden y el
+  botón con nombre). El resto de POST y los formularios con textarea
+  siguen en modo demo.
+- **Verificación por defecto sin emulador:** `s2m-tests`,
+  `s2m-host --post` y `tests/post_echo.py`. PCSX2 queda como prueba
+  manual opcional, no como requisito de aceptación.
+- **Licencia en revisión:** se permite absorber NetSurf (MIT y GPL),
+  parcial o totalmente. Si se incorpora código GPLv2, el binario
+  combinado debe distribuirse bajo GPLv2+. Ver `docs/LICENSING.md`.
+- **Renombre:** el módulo `chrome` pasa a `hull`, una denominación
+  ficticia propia. Archivos, identificadores, flag `--hull` y documentos
+  usan `hull`; no queda branding de Chrome en el código propio.
+- **Mouse USB:** el código y los IRX se conservan, pero no es requisito
+  de aceptación ni bloquea releases.
+
+**Aceptación:** `./build/host/s2m-tests` pasa; `s2m-host --post` contra
+`tests/post_echo.py` devuelve el cuerpo; `s2m.elf` compila.
+
 ## Pendiente (sin ambigüedad)
 
 1. **HTTPS por proxy**: CONNECT o proxy que termine TLS y entregue HTTP.
 2. **Proxy JS alcanzable desde PCSX2**: VPS o IP pública; la NAT `Sockets`
    no siempre enruta a la LAN del host.
-3. **Mouse USB físico**: driver/cursor/botones/rueda implementados, sin
-   validación con hardware real.
+3. **Mouse USB físico**: driver/cursor/botones/rueda implementados y
+   conservados; no es requisito de aceptación ni bloquea releases.
 4. **Persistencia en mass/mc real**: verificada en PCSX2 con hostfs;
    falta memory card/USB físico.
 5. **Texto completo**: más allá de Latin-1 + 76 emoji; sin CJK ni fuentes
@@ -332,7 +357,7 @@ FPS de la página.
 | CSS tests | `s2m-tests` valida selector de clase/id, inline y herencia |
 | HTML5 Hubbub | implied tags, tabla, entidades, custom tags, CSS |
 | Menú superior | 10 acciones; About abierto desde el menú en PS2 |
-| Guestbook | fondo, tabla, 2 campos llenados y botón modal; sin POST |
+| Guestbook | fondo, tabla y 2 campos; POST real desde 0.6.2 |
 | Anti-freeze | portada con 186 imágenes -> modal de memoria, sin cuelgue |
 | Formularios GET | `/lite` Go -> `/get?...` y página de Nintendo |
 | Enlaces de imagen | PREV/NEXT del guestbook clicables |
@@ -349,7 +374,7 @@ FPS de la página.
 | `src/settings.c` | settings/bookmarks/history, persistencia |
 | `src/ui.c` | carga, index, opciones, VK, cursor |
 | `src/ps2_net.c` | DHCP, DNS, HTTP, proxy, cookies, redirects |
-| `src/chrome.c` | pestañas, toolbar, omnibox |
+| `src/hull.c` | pestañas, toolbar, omnibox |
 | `src/emoji.c` | tokens e imágenes de emoji |
 | `src/render.c` | framebuffer, texto, tema |
 | `proxy/s2m_proxy.py` | proxy JS con Chromium headless |

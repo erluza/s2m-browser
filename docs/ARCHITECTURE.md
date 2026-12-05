@@ -5,7 +5,7 @@
 ```
 host_main.c / ps2_main.c        plataforma, I/O, pestañas, GS
         |
-chrome.c / ui.c                 chrome, index, opciones, VK, emoji
+hull.c / ui.c                 hull, index, opciones, VK, emoji
         |
 render.c                        framebuffer, texto AA, imágenes, tema
         |
@@ -41,8 +41,8 @@ POSIX y archivos.
    ARGB.
 5. `css.c` aplica las hojas UA y del autor y escribe `S2M_Style` por
    nodo antes del layout.
-6. `s2m_chrome_draw` dibuja la parte superior y la burbuja de enlace.
-6. `ps2_main.c` compone chrome + página + VK en `g_scene`, copia a
+6. `s2m_hull_draw` dibuja la parte superior y la burbuja de enlace.
+6. `ps2_main.c` compone hull + página + VK en `g_scene`, copia a
    `g_fb` (con offset 4:3 si corresponde) y sube la textura al GS.
 
 ## Parser HTML5
@@ -112,8 +112,9 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
   sincronizan cada frame y se dibujan en `render.c`; Tab/R3/L3 recorren.
 - Submit: los formularios GET se convierten en una URL con todos los
   controles exitosos (incluidos hidden y el botón activado) y navegan
-  con `s2m_url_join`. POST, formularios con textarea y el guestbook
-  quedan en modo demo; no hay POST.
+  con `s2m_url_join`. El guestbook hace POST real con
+  `application/x-www-form-urlencoded` (`s2m_ps2_http_post`). El resto de
+  POST y los formularios con textarea quedan en modo demo.
 - Reset restaura los valores iniciales; los radios se agrupan por
   nombre y formulario; el select conserva la opción `selected` y cicla.
 - Los enlaces de imagen emiten un `S2M_Link` con el tamaño de la imagen;
@@ -181,8 +182,8 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
 - `release_remote()` libera el buffer remoto y limpia el puntero de la
   pestaña activa; `load_remote()` actualiza ambos punteros al mismo
   buffer para no dejar referencias colgantes si falla el parseo.
-- El chrome recibe `tab_titles[]`, `tab_count` y `tab_active` en
-  `S2M_ChromeState`; el hit testing de la franja está en `chrome_click`.
+- El hull recibe `tab_titles[]`, `tab_count` y `tab_active` en
+  `S2M_HullState`; el hit testing de la franja está en `hull_click`.
 
 ## Entrada y editor
 
@@ -213,7 +214,7 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
 
 ## Barra superior, menú y rueda
 
-- `chrome.c` dibuja el menú (`menu_open`, `menu_sel`) y resalta el ítem.
+- `hull.c` dibuja el menú (`menu_open`, `menu_sel`) y resalta el ítem.
 - `ps2_main.c` tiene las acciones New tab/Reload/Bookmark/Home/
   Bookmarks/History/Settings/About/Close tab/Exit; se activan por mouse,
   D-pad o Enter, y Ctrl+M lo abre.
@@ -254,7 +255,7 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
 - `s2m-tests`: parser, entidades, wrap, URL join, decode de la imagen
   embebida.
 - `s2m-host --dump`: verdad de regresión del layout.
-- `s2m-host --chrome --ppm`: comparación visual sin emulador.
+- `s2m-host --hull --ppm`: comparación visual sin emulador.
 - PCSX2 + F8: captura nativa del GS.
 - Entrada sintética: XTest con `KeyPress`, espera de 150-200 ms y
   `KeyRelease`; sin la espera, PCSX2 no ve la tecla/pad.

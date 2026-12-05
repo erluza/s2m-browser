@@ -23,7 +23,7 @@
 
 #define GS_W 720
 #define GS_H 480
-#define PAGE_H (GS_H - S2M_CHROME_H)
+#define PAGE_H (GS_H - S2M_HULL_H)
 
 enum { VIEW_START = 0, VIEW_BROWSER = 1, VIEW_OPTIONS = 2 };
 enum { SRC_NONE = 0, SRC_INDEX, SRC_ARTICLE, SRC_REMOTE };
@@ -505,7 +505,8 @@ static void save_profile(void)
     }
 }
 
-static int load_remote(const char *url, int record)
+static int load_remote_ex(const char *url, const char *post_body,
+                          int post_len, int record)
 {
     char err[160];
     char final[512];
@@ -525,8 +526,12 @@ static int load_remote(const char *url, int record)
         g_net_ready = 1;
         s2m_ps2_net_info(g_net_info, (int)sizeof(g_net_info));
     }
-    st = s2m_ps2_http_get(url, &data, &len, final, (int)sizeof(final),
-                          err, (int)sizeof(err));
+    if (post_body != NULL)
+        st = s2m_ps2_http_post(url, post_body, &data, &len, final,
+                               (int)sizeof(final), err, (int)sizeof(err));
+    else
+        st = s2m_ps2_http_get(url, &data, &len, final, (int)sizeof(final),
+                              err, (int)sizeof(err));
     if (st < 0 || data == NULL) {
         free(data);
         snprintf(g_status, sizeof(g_status), "HTTP: %s", err);
@@ -554,6 +559,11 @@ static int load_remote(const char *url, int record)
         save_profile();
     }
     return 0;
+}
+
+static int load_remote(const char *url, int record)
+{
+    return load_remote_ex(url, NULL, -1, record);
 }
 
 static int navigate_url(const char *input, int record);
@@ -1067,6 +1077,42 @@ static void submit_get_form(S2M_FormField *button, S2M_Node *form)
     navigate_url(resolved, 1);
 }
 
+static void submit_post_form(S2M_FormField *button, S2M_Node *form)
+{
+    char action[1024];
+    char body[2048];
+    char resolved[3072];
+    const char *a;
+    char *hash;
+    int used = 0, overflow = 0;
+    a = s2m_attr_cstr(form, "action");
+    if (a == NULL || *a == 0)
+        a = g_url;
+    snprintf(action, sizeof(action), "%s", a);
+    hash = strchr(action, '#');
+    if (hash != NULL)
+        *hash = 0;
+    form_query_walk(form, button != NULL ? button->node : NULL, body,
+                    (int)sizeof(body), &used, &overflow);
+    if (overflow) {
+        show_modal("Form too large",
+                   "This form has too many values for the PS2 memory.");
+        return;
+    }
+    if (s2m_url_join(g_url, action, resolved, (int)sizeof(resolved)) != 0) {
+        set_status("Bad form URL");
+        return;
+    }
+    if (strncasecmp(resolved, "https://", 8) == 0) {
+        show_modal("HTTPS not available",
+                   "This form needs HTTPS. Enable the S2M proxy.");
+        return;
+    }
+    set_status("Sending form...");
+    g_dirty = 1;
+    load_remote_ex(resolved, body, used, 1);
+}
+
 static int form_submit_button(S2M_Node *form)
 {
     int i;
@@ -1134,8 +1180,7 @@ static void form_activate(int index)
             return;
         }
         if (form_is_guestbook(form)) {
-            show_modal("Guestbook demo",
-                       "This is a demo: no message was sent.");
+            submit_post_form(f, form);
             return;
         }
         if (node_has_textarea(form)) {
@@ -1736,11 +1781,11 @@ static void menu_action(int idx)
     g_dirty = 1;
 }
 
-static int chrome_click(int x, int y)
+static int hull_click(int x, int y)
 {
     if (g_menu_open) {
         int mx = g_content_w - S2M_MENU_W - 8;
-        int my = S2M_CHROME_H + 4;
+        int my = S2M_HULL_H + 4;
         if (x >= mx && x < mx + S2M_MENU_W &&
             y >= my + 4 && y < my + 4 + S2M_MENU_ITEMS * S2M_MENU_ITEM_H) {
             int idx = (y - (my + 4)) / S2M_MENU_ITEM_H;
@@ -1752,7 +1797,7 @@ static int chrome_click(int x, int y)
         return 1;
     }
 
-    if (y < S2M_CHROME_TABS_H) {
+    if (y < S2M_HULL_TABS_H) {
         int i;
         for (i = 0; i < g_ntabs; ++i) {
             int tx = 8 + i * 148;
@@ -1802,7 +1847,7 @@ static int chrome_click(int x, int y)
 static int link_at(int x, int y)
 {
     int i;
-    int py = y - S2M_CHROME_H + g_scroll;
+    int py = y - S2M_HULL_H + g_scroll;
     for (i = 0; i < g_layout.nlinks; ++i) {
         const S2M_Link *l = &g_layout.links[i];
         if (x >= l->x && x < l->x + l->w && py >= l->y && py < l->y + l->h)
@@ -1814,7 +1859,7 @@ static int link_at(int x, int y)
 static int field_at(int x, int y)
 {
     int i;
-    int py = y - S2M_CHROME_H + g_scroll;
+    int py = y - S2M_HULL_H + g_scroll;
     for (i = 0; i < g_layout.nfields; ++i) {
         const S2M_FieldRect *f = &g_layout.fields[i];
         if (x >= f->x && x < f->x + f->w &&
@@ -1838,7 +1883,7 @@ static void handle_mouse_click(int x, int y)
         }
         return;
     }
-    if (chrome_click(x, y))
+    if (hull_click(x, y))
         return;
     if (g_view == VIEW_START) {
         int i = s2m_ui_hit_test(&g_hits, x, y);
@@ -1913,7 +1958,7 @@ static void handle_mouse_click(int x, int y)
         }
         if (x >= g_content_w - 8 && g_layout.height > PAGE_H) {
             int max = g_layout.height - PAGE_H;
-            int rel = y - S2M_CHROME_H;
+            int rel = y - S2M_HULL_H;
             if (rel < 0) rel = 0;
             g_scroll = rel * max / PAGE_H;
             g_dirty = 1;
@@ -1924,7 +1969,7 @@ static void handle_mouse_click(int x, int y)
 
 static void handle_mouse_move(int x, int y)
 {
-    if (g_view == VIEW_BROWSER && y >= S2M_CHROME_H) {
+    if (g_view == VIEW_BROWSER && y >= S2M_HULL_H) {
         int li = link_at(x, y);
         if (li != g_selected) {
             g_selected = li;
@@ -1973,7 +2018,7 @@ static void vmouse_update(const struct padButtonStatus *pad)
     if (!g_vmouse_on) {
         g_vmouse_on = 1;
         g_vmouse_x = g_content_w / 2;
-        g_vmouse_y = (S2M_CHROME_H + GS_H) / 2;
+        g_vmouse_y = (S2M_HULL_H + GS_H) / 2;
         set_status("Virtual mouse: left stick + X");
     }
     g_vmouse_x += dx;
@@ -2263,7 +2308,7 @@ static void upload_frame(void)
     send_frame();
 }
 
-static void fill_chrome_tabs(S2M_ChromeState *st)
+static void fill_hull_tabs(S2M_HullState *st)
 {
     int i;
     for (i = 0; i < g_ntabs && i < 4; ++i)
@@ -2274,7 +2319,7 @@ static void fill_chrome_tabs(S2M_ChromeState *st)
 
 static void compose(void)
 {
-    S2M_ChromeState st;
+    S2M_HullState st;
     int y;
     if (g_view == VIEW_START) {
         s2m_ui_start_draw(g_scene, g_content_w, g_content_h, &g_profile, &g_logo,
@@ -2287,10 +2332,10 @@ static void compose(void)
         st.starred = 0;
         st.menu_open = g_menu_open;
         st.menu_sel = g_menu_sel;
-        fill_chrome_tabs(&st);
+        fill_hull_tabs(&st);
         st.url_focused = g_url_focus;
         st.url_edit = g_url_focus ? &g_url_edit : NULL;
-        s2m_chrome_draw(g_scene, g_content_w, g_content_h, &st);
+        s2m_hull_draw(g_scene, g_content_w, g_content_h, &st);
     } else if (g_view == VIEW_OPTIONS) {
         s2m_ui_options_draw(g_scene, g_content_w, g_content_h, &g_profile, g_opt_tab,
                             g_opt_row, g_opt_scroll, g_opt_field,
@@ -2303,10 +2348,10 @@ static void compose(void)
         st.can_forward = g_nav_pos + 1 < g_nav_n;
         st.menu_open = g_menu_open;
         st.menu_sel = g_menu_sel;
-        fill_chrome_tabs(&st);
+        fill_hull_tabs(&st);
         st.url_focused = g_url_focus;
         st.url_edit = g_url_focus ? &g_url_edit : NULL;
-        s2m_chrome_draw(g_scene, g_content_w, g_content_h, &st);
+        s2m_hull_draw(g_scene, g_content_w, g_content_h, &st);
     } else {
         s2m_render_set_scrollbar(g_profile.settings.scrollbar);
         g_layout.active_field = g_form_field;
@@ -2314,7 +2359,7 @@ static void compose(void)
                          g_profile.settings.dark,
                          g_profile.settings.dark ? 0xFF202124u : 0xFFFFFFFFu);
         for (y = 0; y < PAGE_H; ++y)
-            memcpy(&g_scene[(y + S2M_CHROME_H) * g_content_w],
+            memcpy(&g_scene[(y + S2M_HULL_H) * g_content_w],
                    &g_page[y * g_content_w],
                    (size_t)g_content_w * sizeof(uint32_t));
         memset(&st, 0, sizeof(st));
@@ -2330,10 +2375,10 @@ static void compose(void)
         st.starred = s2m_profile_bookmark_find(&g_profile, g_url) >= 0;
         st.menu_open = g_menu_open;
         st.menu_sel = g_menu_sel;
-        fill_chrome_tabs(&st);
+        fill_hull_tabs(&st);
         st.url_focused = g_url_focus;
         st.url_edit = g_url_focus ? &g_url_edit : NULL;
-        s2m_chrome_draw(g_scene, g_content_w, g_content_h, &st);
+        s2m_hull_draw(g_scene, g_content_w, g_content_h, &st);
     }
     if (g_vk_visible)
         s2m_ui_vk_draw(g_scene, g_content_w, g_content_h, g_vk_row, g_vk_col,
@@ -2574,7 +2619,7 @@ int main(int argc, char **argv)
     if (g_nav_n == 0)
         nav_push(g_view == VIEW_START ? "s2m://start" : g_url);
     tab_save();
-    loading_step(92, "Rendering start page", "Fonts, layout and chrome");
+    loading_step(92, "Rendering start page", "Fonts, layout and hull");
     compose();
     upload_frame();
     loading_step(100, "Ready", "Starting the browser loop");

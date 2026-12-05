@@ -7,8 +7,8 @@ Sin fechas: cada hito termina con un artefacto ejecutable y una medición.
 - Motor HTML tolerante, CSS con libcss, tablas, listas, formularios, enlaces.
 - Layout entero, tema claro/oscuro, imágenes PNG/JPEG/GIF/BMP.
 - Fuentes Noto Sans/Mono con antialiasing de 4 bits, regular y bold.
-- 76 emoji a color de Noto Color Emoji, tokens en texto y chrome.
-- Chrome oscuro con pestañas reales, toolbar, omnibox, estrella y menú.
+- 76 emoji a color de Noto Color Emoji, tokens en texto y hull.
+- Hull oscuro con pestañas reales, toolbar, omnibox, estrella y menú.
 - Cuatro pestañas con URL, título, scroll, selección e historial propios.
 - Pantalla de carga con progreso; pad inicializado antes de red/USB.
 - Index nativo con bookmarks, campo de dirección y emoji.
@@ -77,6 +77,6 @@ Sin fechas: cada hito termina con un artefacto ejecutable y una medición.
 
 ## No objetivos
 
-- Ser Chrome: sin WebGL, video, audio, fuentes web, HTTP/2 en la consola.
+- Ser un navegador completo: sin WebGL, video, audio, fuentes web ni HTTP/2 en la consola.
 - Paginar a disco: la arena fija y la degradación son la política.
 - Copiar código de UC Browser.

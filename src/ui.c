@@ -161,7 +161,7 @@ void s2m_ui_start_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
                        const char *status, S2M_UiHits *hits)
 {
     Theme t = theme_for(dark);
-    int page_y = S2M_CHROME_H;
+    int page_y = S2M_HULL_H;
     int sy = page_y + 10;
     int bx, i, n;
     s2m_ui_hits_clear(hits);
@@ -240,7 +240,7 @@ void s2m_ui_options_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
 {
     static const char *tabs[] = {"Settings", "Bookmarks", "History", "About"};
     Theme t = theme_for(dark);
-    int page_y = S2M_CHROME_H;
+    int page_y = S2M_HULL_H;
     int i;
     s2m_ui_hits_clear(hits);
     fill(fb, w, h, 0, page_y, w, h - page_y, t.bg);
@@ -526,7 +526,7 @@ void s2m_ui_modal_draw(uint32_t *fb, int w, int h, const char *title,
     my = (h - mh) / 2;
     {
         int y;
-        for (y = S2M_CHROME_H; y < h; ++y) {
+        for (y = S2M_HULL_H; y < h; ++y) {
             int x;
             for (x = 0; x < w; ++x) {
                 uint32_t c = fb[y * w + x];

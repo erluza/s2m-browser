@@ -47,7 +47,7 @@ add_library(s2m_core STATIC
   src/layout.c
   src/render.c
   src/dump.c
-  src/chrome.c
+  src/hull.c
   src/image.c
   src/settings.c
   src/textinput.c

@@ -1,4 +1,5 @@
 #!/bin/sh
+# Optional emulator smoke test (not part of default verification).
 # Run s2m.elf headless (Xvfb + PCSX2), save one native GS screenshot.
 # Usage: tools/pcsx2_smoke.sh [elf] [out.png]
 set -e

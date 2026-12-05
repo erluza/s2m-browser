@@ -22,7 +22,7 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-CHROME = os.environ.get("S2M_CHROME", "chromium")
+BROWSER = os.environ.get("S2M_BROWSER", "chromium")
 ASSET_EXT = (
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".svg",
     ".css", ".js", ".woff", ".woff2", ".ttf", ".otf", ".mp3", ".mp4",
@@ -36,9 +36,9 @@ def is_asset(url: str) -> bool:
 
 
 def render_html(url: str, timeout: int = 25) -> bytes:
-    profile = tempfile.mkdtemp(prefix="s2m-chrome-")
+    profile = tempfile.mkdtemp(prefix="s2m-hull-")
     cmd = [
-        CHROME, "--headless=new", "--no-sandbox", "--disable-gpu",
+        BROWSER, "--headless=new", "--no-sandbox", "--disable-gpu",
         "--disable-dev-shm-usage", "--hide-scrollbars",
         "--virtual-time-budget=5000", "--timeout=20000",
         f"--user-data-dir={profile}", "--dump-dom", url,

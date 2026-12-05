@@ -4,7 +4,7 @@
 
 - Enlace Ethernet, DHCP, IPv4.
 - DNS por el servidor del DHCP; si falla, reintento con `1.1.1.1`.
-- HTTP/1.1 `GET` con `Connection: close`.
+- HTTP/1.1 `GET` y `POST` con `Connection: close`.
 - `Content-Length` y `Transfer-Encoding: chunked`.
 - URL por IP o por nombre, con puerto opcional (`host:8080`).
 - Imágenes remotas (`<img src="...">`) por el mismo cliente.
@@ -13,6 +13,9 @@
 - **Cookies de sesión** (`Set-Cookie` / `Cookie`).
 - **Redirecciones** 301/302/303/307/308, hasta cinco saltos.
 - Proxy HTTP opcional (`host:port`).
+- `POST` con `application/x-www-form-urlencoded` y `Content-Length`;
+  usado por el guestbook. Tras un 301/302/303 se reintenta como GET;
+  tras 307/308 se conserva el POST.
 
 ## Pruebas reales
 

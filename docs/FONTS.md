@@ -10,12 +10,12 @@ ELF. Todo el texto se dibuja con mezcla alfa; no hay fuentes 1 bpp.
 |---|---|---|---|---|
 | Noto Sans Mono Regular | `assets/font8x16.h` | 8x16, 4-bit alpha | 256 glifos Latin-1 | página, `pre`, código |
 | Noto Sans Mono Bold | `assets/font8x16.h` | 8x16, 4-bit alpha | 256 glifos Latin-1 | títulos/negrita de página |
-| Noto Sans Regular | `assets/ui_font.h` | 13 px proporcional, 4-bit alpha | 191 glifos Latin-1 | chrome, index, opciones, VK |
-| Noto Sans Bold | `assets/ui_font.h` | 13 px proporcional, 4-bit alpha | 191 glifos Latin-1 | títulos del chrome/UI |
-| Noto Color Emoji | `assets/emoji16.h` | 16x16 ARGB | 76 code points | página, chrome, títulos |
+| Noto Sans Regular | `assets/ui_font.h` | 13 px proporcional, 4-bit alpha | 191 glifos Latin-1 | hull, index, opciones, VK |
+| Noto Sans Bold | `assets/ui_font.h` | 13 px proporcional, 4-bit alpha | 191 glifos Latin-1 | títulos del hull/UI |
+| Noto Color Emoji | `assets/emoji16.h` | 16x16 ARGB | 76 code points | página, hull, títulos |
 
 La página usa una grilla fija de 8x16 para que el layout sea determinista
-y barato. La UI es proporcional porque el chrome necesita títulos cortos y
+y barato. La UI es proporcional porque el hull necesita títulos cortos y
 botones.
 
 ## Antialiasing
@@ -41,7 +41,7 @@ decodificador UTF-8 los convierte a un token de dos bytes:
 0x1F <índice+1>
 ```
 
-`índice` es la posición en `s2m_emoji_cp[]`. Layout, render, chrome y VK
+`índice` es la posición en `s2m_emoji_cp[]`. Layout, render, hull y VK
 avanzan 16 px por token y dibujan `s2m_emoji_px[índice]`. Los emoji
 soportados incluyen caras, cohete, corazón, gamepad, pulgar, fuego,
 estrella, bombilla, birra, laptop, disquete, música y teléfono.

@@ -19,13 +19,13 @@ Linux en la consola. Usa un renderer de terminal, no framebuffer.
 - La confirmación de que un cliente HTTP + parser mínimo entra en PS2.
 - Sus páginas de prueba como referencia de casos HTML simples.
 - Nada de código: el target (Linux Kit) y el renderer no aplican a un ELF
-  ps2sdk con GS. Nuestro parser, layout, imágenes y chrome ya son más
+  ps2sdk con GS. Nuestro parser, layout, imágenes y hull ya son más
   completos.
 
 ## Qué no se absorbió
 
 - El "JS VM" no ejecuta JavaScript.
-- El renderer de terminal no puede dibujar el chrome ni imágenes.
+- El renderer de terminal no puede dibujar el hull ni imágenes.
 - HTTP/1.0 sin TLS no alcanza la web actual; S2M ya usa HTTP/1.1 con
   timeouts, chunked, DNS y proxy.
 

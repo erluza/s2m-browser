@@ -5,17 +5,17 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define S2M_VERSION "0.6.1"
+#define S2M_VERSION "0.6.2"
 
 /* Monospace cell. The embedded font is 8x16, baseline at row 12. */
 #define S2M_CELL_W 8
 #define S2M_CELL_H 16
 #define S2M_ASCENT 12
 
-/* Chrome-like tab strip + toolbar. */
-#define S2M_CHROME_TABS_H 28
-#define S2M_CHROME_TOOLBAR_H 40
-#define S2M_CHROME_H (S2M_CHROME_TABS_H + S2M_CHROME_TOOLBAR_H)
+/* Hull-like tab strip + toolbar. */
+#define S2M_HULL_TABS_H 28
+#define S2M_HULL_TOOLBAR_H 40
+#define S2M_HULL_H (S2M_HULL_TABS_H + S2M_HULL_TOOLBAR_H)
 #define S2M_MENU_W 184
 #define S2M_MENU_ITEM_H 26
 #define S2M_MENU_ITEMS 10
@@ -274,10 +274,10 @@ void s2m_render_set_scrollbar(int enabled);
 void s2m_draw_text(uint32_t *fb, int fbw, int fbh, int x, int y,
                    const char *text, uint32_t color);
 
-/* Chrome-style UI. */
+/* Hull-style UI. */
 struct S2M_TextInput;
 
-typedef struct S2M_ChromeState {
+typedef struct S2M_HullState {
     const char *tab_title;
     const char *url;
     const char *link_url;
@@ -292,9 +292,9 @@ typedef struct S2M_ChromeState {
     int tab_active;
     int menu_open;
     int menu_sel;
-} S2M_ChromeState;
+} S2M_HullState;
 
-void s2m_chrome_draw(uint32_t *fb, int w, int h, const S2M_ChromeState *st);
+void s2m_hull_draw(uint32_t *fb, int w, int h, const S2M_HullState *st);
 void s2m_draw_icon(uint32_t *fb, int fbw, int fbh, int x, int y, int icon,
                    uint32_t color);
 int s2m_ui_text_scaled(uint32_t *fb, int fbw, int fbh, int x, int y,
@@ -322,6 +322,8 @@ typedef struct S2M_HttpResponse {
 } S2M_HttpResponse;
 
 int s2m_http_get(const char *url, S2M_HttpResponse *r, char *err, int errcap);
+int s2m_http_post(const char *url, const char *body, S2M_HttpResponse *r,
+                  char *err, int errcap);
 void s2m_http_free(S2M_HttpResponse *r);
 int s2m_url_join(const char *base, const char *rel, char *out, int cap);
 

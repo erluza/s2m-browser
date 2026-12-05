@@ -11,7 +11,7 @@ typedef struct S2M_Bookmark {
 
 typedef struct S2M_Settings {
     int images;          /* load and draw <img> */
-    int dark;            /* dark page/chrome theme */
+    int dark;            /* dark page/hull theme */
     int scrollbar;       /* draw the page scrollbar */
     int network_on_boot; /* bring up DHCP during the loading screen */
     int aspect;          /* 0 = 4:3, 1 = 16:9 */

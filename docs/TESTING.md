@@ -13,7 +13,7 @@ Previews deterministas:
 ```sh
 ./build/host/s2m-host --ui start --ppm /tmp/start.ppm
 ./build/host/s2m-host --ui options --ppm /tmp/options.ppm
-./build/host/s2m-host --chrome --ppm /tmp/page.ppm corpus/index.html
+./build/host/s2m-host --hull --ppm /tmp/page.ppm corpus/index.html
 ```
 
 ## PS2
@@ -93,7 +93,7 @@ Resultado: la fila del espacio ya no queda inalcanzable.
 
 ### 4. HTML5 con Hubbub
 
-1. `./build/host/s2m-host --chrome --ppm h5.ppm corpus/html5-test.html`
+1. `./build/host/s2m-host --hull --ppm h5.ppm corpus/html5-test.html`
 2. Verificar `<p>` implícitos, dos celdas de tabla, `&copy;`, emoji
    numérico y la etiqueta personalizada `<my-box>` con CSS.
 3. Repetir en PS2 abriendo una página generada por el proxy o el index.
@@ -102,17 +102,29 @@ Resultado: `docs/screenshot-html5.png`; test en `s2m-tests`.
 
 ### 5. Guestbook y formularios
 
-1. Abrir `http://theoldnet.com/cgi-bin/guestbook`.
-2. Verificar fondo de estrellas, tabla blanca centrada, logo, campos y
-   botones.
-3. Tab o R3 al primer campo; escribir `test`; Tab al textarea; escribir
-   `hello`; Tab al botón.
-4. Verificar que los valores se ven en los campos y que el botón tiene
-   foco.
-5. Enter/Cruz: debe aparecer "Guestbook demo / no message was sent".
-6. Confirmar que no se hace ninguna petición POST.
+Verificación por defecto, sin emulador:
 
-Resultado: `docs/screenshot-guestbook*.png`.
+```sh
+python3 tests/post_echo.py --port 8002 &
+./build/host/s2m-host --post 'handle=test&message=hola' \
+  http://127.0.0.1:8002/cgi-bin/guestbook --print
+```
+
+Debe imprimir `http: 200` y el texto `POST:handle=test&message=hola`.
+
+Verificación opcional en consola (sólo manual; publica un mensaje real):
+
+1. Abrir `http://theoldnet.com/cgi-bin/guestbook`.
+2. Verificar fondo de estrellas, tabla blanca, logo, campos y botones.
+3. Tab o R3 al campo `handle`; escribir; Tab al textarea; escribir.
+4. Enter/Cruz en `Sign Guestbook`: se envía un **POST real** y se carga la
+   respuesta del servidor.
+5. Comprobar que no aparece ningún modal de demo.
+
+No usar el paso 4 en pruebas automáticas: escribe en un guestbook real.
+
+Resultado: `POST:...` en host; capturas `docs/screenshot-guestbook*.png`
+(las de 0.6.0 muestran el modal que ya no existe).
 
 ### 6. Anti-congelado
 
@@ -136,7 +148,7 @@ Resultado: `docs/screenshot-memory.png`.
    `/find?query=the`. Si supera el límite, aparece el modal de página
    grande, nunca el de guestbook.
 5. `Search Oldavista` debe avisar que el formulario necesita HTTPS.
-6. Confirmar que ningún botón de `/lite` muestra "Guestbook demo".
+6. Confirmar que ningún botón de `/lite` abre un modal de demo.
 
 Resultado: `docs/screenshot-lite.png` y
 `docs/screenshot-lite-result.png`.
@@ -165,10 +177,10 @@ antes del cambio sólo avanzaba ~30 px en ese tiempo.
 
 ### 10. CSS embebido y externo
 
-1. `./build/host/s2m-host --chrome --ppm css.ppm corpus/css-test.html`
+1. `./build/host/s2m-host --hull --ppm css.ppm corpus/css-test.html`
 2. Verificar h1 rojo centrado, párrafo azul/negrita, nota verde/itálica,
    enlace verde y el párrafo `.hidden` ausente.
-3. `./build/host/s2m-host --chrome --ppm ext.ppm corpus/css-external.html`
+3. `./build/host/s2m-host --hull --ppm ext.ppm corpus/css-external.html`
 4. Verificar que `style.css` se cargue por `<link>` y pinte el h1 naranja
    centrado y el párrafo verde/negrita.
 5. En PS2: abrir `s2m://index`; el h1 debe verse rojo y centrado, el h2

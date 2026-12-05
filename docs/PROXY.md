@@ -16,7 +16,7 @@ se devuelven tal cual.
 ## Requisitos
 
 - Python 3.10+ (stdlib).
-- Chromium o Google Chrome en `PATH`, o `S2M_CHROME=/ruta/al/chrome`.
+- Chromium o Google Chrome en `PATH`, o `S2M_BROWSER=/ruta/al/navegador`.
 - La PS2 debe poder alcanzar el host del proxy por HTTP.
 
 ## Arranque
@@ -24,7 +24,7 @@ se devuelven tal cual.
 ```sh
 python3 proxy/s2m_proxy.py --port 8080
 # o:
-S2M_CHROME=/usr/bin/chromium python3 proxy/s2m_proxy.py --port 8080
+S2M_BROWSER=/usr/bin/chromium python3 proxy/s2m_proxy.py --port 8080
 ```
 
 En la PS2:

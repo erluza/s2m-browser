@@ -117,7 +117,8 @@ static void usage(const char *argv0)
             "  --scroll N      first visible line in pixels (default 0)\n"
             "  --select N      highlight link N\n"
             "  --print         print layout to stdout\n"
-            "  --chrome        draw the Chrome-like tab strip and toolbar\n"
+            "  --post BODY     send a POST body to the URL (host test)\n"
+            "  --hull          draw the Hull tab strip and toolbar\n"
             "  --ui MODE       preview start|options|loading (needs --ppm)\n",
             argv0);
 }
@@ -129,8 +130,9 @@ int main(int argc, char **argv)
     const char *ppm_path = NULL;
     int width = 640, height = 448, scroll = 0, selected = -1;
     int do_print = 0;
-    int chrome = 0;
+    int hull = 0;
     const char *ui_mode = NULL;
+    const char *post_body = NULL;
     int i;
     char *html = NULL;
     int html_len = 0;
@@ -160,8 +162,10 @@ int main(int argc, char **argv)
             selected = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--print") == 0) {
             do_print = 1;
-        } else if (strcmp(argv[i], "--chrome") == 0) {
-            chrome = 1;
+        } else if (strcmp(argv[i], "--post") == 0 && i + 1 < argc) {
+            post_body = argv[++i];
+        } else if (strcmp(argv[i], "--hull") == 0) {
+            hull = 1;
         } else if (strcmp(argv[i], "--ui") == 0 && i + 1 < argc) {
             ui_mode = argv[++i];
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
@@ -178,14 +182,14 @@ int main(int argc, char **argv)
         S2M_Profile p;
         S2M_Image logo;
         uint32_t *fb;
-        S2M_ChromeState st;
+        S2M_HullState st;
         S2M_UiHits hits;
         static unsigned char logo_arena_mem[128 * 1024];
         S2M_Arena la;
         S2M_Document ld;
         uint32_t *lpx = NULL;
         int lw = 0, lh = 0;
-        int ph = height - S2M_CHROME_H;
+        int ph = height - S2M_HULL_H;
         memset(&logo, 0, sizeof(logo));
         s2m_arena_init(&la, logo_arena_mem, sizeof(logo_arena_mem));
         memset(&ld, 0, sizeof(ld));
@@ -226,10 +230,10 @@ int main(int argc, char **argv)
                                 NULL, 1, &hits);
             st.tab_title = "Options";
             st.url = "s2m://options";
-            s2m_chrome_draw(fb, width, height, &st);
+            s2m_hull_draw(fb, width, height, &st);
         } else {
             s2m_ui_start_draw(fb, width, height, &p, &logo, 0, 1, NULL, &hits);
-            s2m_chrome_draw(fb, width, height, &st);
+            s2m_hull_draw(fb, width, height, &st);
         }
         (void)ph;
         if (s2m_write_ppm(ppm_path != NULL ? ppm_path : "ui.ppm", fb, width,
@@ -250,7 +254,11 @@ int main(int argc, char **argv)
 
     if (strncasecmp(input, "http://", 7) == 0 ||
         strncasecmp(input, "https://", 8) == 0) {
-        if (s2m_http_get(input, &resp, err, (int)sizeof(err)) != 0) {
+        int rc = post_body != NULL
+                     ? s2m_http_post(input, post_body, &resp, err,
+                                     (int)sizeof(err))
+                     : s2m_http_get(input, &resp, err, (int)sizeof(err));
+        if (rc != 0) {
             fprintf(stderr, "fetch failed: %s\n", err);
             return 1;
         }
@@ -319,7 +327,7 @@ int main(int argc, char **argv)
         s2m_dump_layout(layout, stdout);
     if (ppm_path != NULL) {
         uint32_t *fb = (uint32_t *)malloc((size_t)width * (size_t)height * 4);
-        int page_h = chrome ? height - S2M_CHROME_H : height;
+        int page_h = hull ? height - S2M_HULL_H : height;
         if (page_h < 64)
             page_h = 64;
         if (fb == NULL) {
@@ -330,9 +338,9 @@ int main(int argc, char **argv)
             scroll = 0;
         if (scroll > layout->height - page_h)
             scroll = layout->height > page_h ? layout->height - page_h : 0;
-        if (chrome) {
+        if (hull) {
             uint32_t *page = (uint32_t *)malloc((size_t)width * (size_t)page_h * 4);
-            S2M_ChromeState st;
+            S2M_HullState st;
             int y;
             if (page == NULL) {
                 fprintf(stderr, "cannot allocate page buffer\n");
@@ -342,7 +350,7 @@ int main(int argc, char **argv)
             s2m_render_theme(layout, page, width, page_h, scroll, selected, 1,
                              0xFF202124u);
             for (y = 0; y < page_h; ++y)
-                memcpy(&fb[(y + S2M_CHROME_H) * width], &page[y * width],
+                memcpy(&fb[(y + S2M_HULL_H) * width], &page[y * width],
                        (size_t)width * 4);
             memset(&st, 0, sizeof(st));
             st.tab_title = doc.title.p;
@@ -354,7 +362,7 @@ int main(int argc, char **argv)
             st.can_forward = 0;
             st.loading = 0;
             st.starred = 0;
-            s2m_chrome_draw(fb, width, height, &st);
+            s2m_hull_draw(fb, width, height, &st);
             free(page);
         } else {
             s2m_render(layout, fb, width, height, scroll, selected);

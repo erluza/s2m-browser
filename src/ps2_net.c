@@ -448,7 +448,9 @@ static int parse_ipv4(const char *s, unsigned int *out)
     return 0;
 }
 
-static int http_once(const char *url, unsigned char **body, int *len,
+static int http_once(const char *method, const char *url,
+                     const char *req_body, int req_body_len,
+                     unsigned char **body, int *len,
                      char *final_url, int final_cap, char *location,
                      int location_cap, char *err, int errcap)
 {
@@ -561,16 +563,31 @@ static int http_once(const char *url, unsigned char **body, int *len,
 
     cookie_header(u.host, u.path, cookie, (int)sizeof(cookie));
     reqlen = snprintf(req, sizeof(req),
-                      "GET %s%s%s HTTP/1.1\r\nHost: %s\r\n"
+                      "%s %s%s%s HTTP/1.1\r\nHost: %s\r\n"
                       "User-Agent: S2M/%s\r\nAccept: */*\r\n"
-                      "Accept-Encoding: identity\r\nConnection: close\r\n"
-                      "%s%s%s\r\n",
+                      "Accept-Encoding: identity\r\nConnection: close\r\n",
+                      method,
                       g_proxy[0] != 0 ? "http://" : "",
                       g_proxy[0] != 0 ? u.host : "",
-                      u.path, u.host, S2M_VERSION,
-                      cookie[0] ? "Cookie: " : "", cookie,
-                      cookie[0] ? "\r\n" : "");
+                      u.path, u.host, S2M_VERSION);
+    if (cookie[0] && reqlen > 0 && reqlen < (int)sizeof(req))
+        reqlen += snprintf(req + reqlen, sizeof(req) - (size_t)reqlen,
+                           "Cookie: %s\r\n", cookie);
+    if (req_body_len >= 0 && reqlen > 0 && reqlen < (int)sizeof(req))
+        reqlen += snprintf(req + reqlen, sizeof(req) - (size_t)reqlen,
+                           "Content-Type: application/x-www-form-urlencoded\r\n"
+                           "Content-Length: %d\r\n", req_body_len);
+    if (reqlen > 0 && reqlen < (int)sizeof(req))
+        reqlen += snprintf(req + reqlen, sizeof(req) - (size_t)reqlen, "\r\n");
+    if (reqlen >= (int)sizeof(req))
+        reqlen = (int)sizeof(req) - 1;
     if (send_all(fd, req, reqlen) != 0) {
+        close(fd);
+        seterr(err, errcap, "send failed");
+        return -1;
+    }
+    if (req_body_len > 0 &&
+        send_all(fd, req_body, req_body_len) != 0) {
         close(fd);
         seterr(err, errcap, "send failed");
         return -1;
@@ -701,6 +718,64 @@ static int http_once(const char *url, unsigned char **body, int *len,
     return status;
 }
 
+int s2m_ps2_http_post(const char *url, const char *post_body,
+                      unsigned char **body, int *len,
+                      char *final_url, int final_cap, char *err, int errcap)
+{
+    char current[1024];
+    int redirects = 0;
+    const char *method = "POST";
+    const char *payload = post_body != NULL ? post_body : "";
+    int payload_len = (int)strlen(payload);
+    if (body == NULL || len == NULL || url == NULL)
+        return -1;
+    *body = NULL;
+    *len = 0;
+    snprintf(current, sizeof(current), "%s", url);
+    for (;;) {
+        char location[1024];
+        char next[1024];
+        int was_post = strcmp(method, "POST") == 0;
+        int keep_post;
+        int status = http_once(method, current, payload, payload_len,
+                               body, len, final_url, final_cap,
+                               location, (int)sizeof(location), err, errcap);
+        if (status < 0)
+            return -1;
+        if (status == 301 || status == 302 || status == 303 ||
+            status == 307 || status == 308) {
+            keep_post = status == 307 || status == 308;
+            if (location[0] == 0)
+                return status;
+            if (++redirects > 5) {
+                free(*body);
+                *body = NULL;
+                *len = 0;
+                seterr(err, errcap, "too many redirects");
+                return -1;
+            }
+            if (s2m_url_join(current, location, next, (int)sizeof(next)) != 0) {
+                free(*body);
+                *body = NULL;
+                *len = 0;
+                seterr(err, errcap, "bad redirect URL");
+                return -1;
+            }
+            free(*body);
+            *body = NULL;
+            *len = 0;
+            snprintf(current, sizeof(current), "%s", next);
+            if (was_post && !keep_post) {
+                method = "GET";
+                payload = "";
+                payload_len = -1;
+            }
+            continue;
+        }
+        return status;
+    }
+}
+
 int s2m_ps2_http_get(const char *url, unsigned char **body, int *len,
                      char *final_url, int final_cap, char *err, int errcap)
 {
@@ -714,8 +789,9 @@ int s2m_ps2_http_get(const char *url, unsigned char **body, int *len,
     for (;;) {
         char location[1024];
         char next[1024];
-        int status = http_once(current, body, len, final_url, final_cap,
-                               location, (int)sizeof(location), err, errcap);
+        int status = http_once("GET", current, NULL, -1, body, len,
+                               final_url, final_cap, location,
+                               (int)sizeof(location), err, errcap);
         if (status < 0)
             return -1;
         if (status == 301 || status == 302 || status == 303 ||

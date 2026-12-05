@@ -22,7 +22,7 @@ bookmark, shield.
 - https://fonts.google.com/noto
 - Texto completo: `assets/OFL.txt`.
 
-La fuente de página (8x16) y la fuente proporcional del chrome son bitmaps
+La fuente de página (8x16) y la fuente proporcional del hull son bitmaps
 generados con Pillow a 13 px. La fuente UI incluye ASCII y Latin-1.
 
 ## stb_image
@@ -53,3 +53,11 @@ El diseño de entrada USB (carga de `usbd`/`ps2kbd`/`ps2mouse`, mapa HID,
 repetición y degradación a pad) y la semántica del editor de texto están
 inspirados en OptiCraft Heritage (MIT). No se copió el motor del juego ni
 su UI. https://github.com/erluza/ocheritage
+
+## NetSurf
+
+- `libhubbub`, `libcss`, `libparserutils`, `libwapcaplet`: licencia MIT.
+- Núcleo de NetSurf (layout, render, content handlers): GPLv2. **No
+  importado** en este árbol todavía.
+- La revisión de licencia del proyecto y las reglas para absorber código
+  GPL están en `docs/LICENSING.md`.
