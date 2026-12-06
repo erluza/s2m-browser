@@ -1,8 +1,8 @@
 <h1 align="center">S2M Browser</h1>
 
 <p align="center">
-  Un navegador web para <strong>PlayStation 2</strong>, escrito en C.<br>
-  Motor HTML5 y CSS propio sobre gsKit y ps2sdk, con red HTTP, teclado y mouse USB.
+  A web browser for <strong>PlayStation 2</strong>, written in C.<br>
+  A self-contained HTML5 and CSS engine on top of gsKit and ps2sdk, with HTTP networking, USB keyboard and mouse.
 </p>
 
 <p align="center">
@@ -14,168 +14,169 @@
 </p>
 
 <p align="center">
-  <a href="#qué-es">Qué es</a> ·
-  <a href="#capturas">Capturas</a> ·
-  <a href="#características">Características</a> ·
-  <a href="#compilar">Compilar</a> ·
-  <a href="#controles">Controles</a> ·
-  <a href="#arquitectura">Arquitectura</a> ·
-  <a href="#límites">Límites</a> ·
-  <a href="#documentación">Documentación</a>
+  <a href="#what-it-is">What it is</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#building">Building</a> ·
+  <a href="#controls">Controls</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#limits">Limits</a> ·
+  <a href="#documentation">Documentation</a>
 </p>
 
 ---
 
 <p align="center">
-  <img src="docs/screenshot-ps2.png" alt="S2M Browser ejecutándose en PCSX2 a 720x480" width="80%">
+  <img src="docs/screenshot-ps2.png" alt="S2M Browser running in PCSX2 at 720x480" width="80%">
 </p>
 
 ---
 
-S2M Browser es un navegador independiente para PlayStation 2: no es un port de
-UC Browser ni de NetSurf. Compila el mismo motor para Linux (preview de UI,
-dump de layout y PPM) y para la consola como un ELF autónomo de 720x480 con
-switch a un viewport 4:3.
+S2M Browser is an independent browser for PlayStation 2: it is not a port of
+UC Browser or NetSurf. The same engine builds for Linux (UI preview, layout
+dump and PPM output) and for the console as a standalone ELF at 720x480, with
+a switchable 4:3 viewport.
 
-La versión actual es **0.6.2**. El guestbook de The Old Net envía un **POST
-real**; el resto de los formularios POST queda en modo demo.
+The current release is **0.6.2**. The Old Net guestbook sends a **real POST**;
+every other POST form stays in demo mode.
 
-## Contenido
+## Contents
 
-- [Qué es](#qué-es)
-- [Capturas](#capturas)
-- [Características](#características)
-- [Compilar](#compilar)
-- [Uso rápido](#uso-rápido)
-- [Controles](#controles)
-- [Arquitectura](#arquitectura)
-- [Límites](#límites)
-- [Documentación](#documentación)
-- [Créditos](#créditos)
-- [Licencia](#licencia)
+- [What it is](#what-it-is)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Building](#building)
+- [Quick start](#quick-start)
+- [Controls](#controls)
+- [Architecture](#architecture)
+- [Limits](#limits)
+- [Documentation](#documentation)
+- [Credits](#credits)
+- [License](#license)
 
-## Qué es
+## What it is
 
-S2M Browser implementa su propio pipeline de render sobre la Graphics
-Synthesizer de la PS2:
+S2M Browser implements its own rendering pipeline on top of the PlayStation 2
+Graphics Synthesizer:
 
 ```
 HTTP → HTML5 (Hubbub) → CSS (libcss) → layout → framebuffer → GS
 ```
 
-- **HTML5 real** con libhubbub: etiquetas implícitas, tablas con *foster
-  parenting*, adopción de formato, entidades y etiquetas personalizadas.
-- **CSS real** con libcss: selectores, cascada, especificidad, herencia,
-  `!important` y media queries de pantalla.
-- **Red** HTTP/1.1 sobre IPv4, DHCP, DNS, cookies de sesión, redirecciones y
-  un proxy opcional que ejecuta JavaScript con Chromium headless.
-- **Entrada** por pad, teclado USB, mouse USB, teclado virtual y mouse
-  virtual.
-- **Interfaz Hull** con pestañas, omnibox, bookmarks, historial y opciones.
+- **Real HTML5** through libhubbub: implied tags, foster-parented tables,
+  formatting adoption, entities and custom elements.
+- **Real CSS** through libcss: selectors, cascade, specificity, inheritance,
+  `!important` and screen media queries.
+- **Networking**: HTTP/1.1 over IPv4, DHCP, DNS, session cookies, redirects
+  and an optional proxy that runs JavaScript with headless Chromium.
+- **Input**: gamepad, USB keyboard, USB mouse, on-screen keyboard and virtual
+  mouse.
+- **Hull UI**: tabs, omnibox, bookmarks, history and settings.
 
-No hay sistema operativo de por medio: el ELF se ejecuta directo sobre el
-runtime de PS2 y dibuja con gsKit.
+There is no operating system in between: the ELF runs directly on the PS2
+runtime and draws through gsKit.
 
-## Capturas
+## Screenshots
 
 <p align="center">
-  <img src="docs/screenshot-tabs.png" alt="Dos pestañas abiertas" width="49%">
-  <img src="docs/screenshot-menu.png" alt="Menú de la barra superior" width="49%">
+  <img src="docs/screenshot-tabs.png" alt="Two open tabs" width="49%">
+  <img src="docs/screenshot-menu.png" alt="Top-bar menu" width="49%">
 </p>
 
 <p align="center">
-  <img src="docs/screenshot-lite.png" alt="Página /lite servida y renderizada" width="49%">
-  <img src="docs/screenshot-options.png" alt="Pantalla de opciones" width="49%">
+  <img src="docs/screenshot-lite.png" alt="The /lite page served and rendered" width="49%">
+  <img src="docs/screenshot-options.png" alt="Settings screen" width="49%">
 </p>
 
 | | |
 |---|---|
-| ![Teclado virtual](docs/screenshot-vk.png) | ![Fila de acciones del teclado virtual](docs/screenshot-vk-actions.png) |
-| ![Mouse virtual](docs/screenshot-vm.png) | ![Viewport 4:3](docs/screenshot-43.png) |
-| ![HTML5 con Hubbub](docs/screenshot-html5.png) | ![CSS con libcss](docs/screenshot-css.png) |
-| ![Guestbook](docs/screenshot-guestbook.png) | ![Formulario del guestbook](docs/screenshot-guestbook-form.png) |
+| ![On-screen keyboard](docs/screenshot-vk.png) | ![Virtual keyboard action row](docs/screenshot-vk-actions.png) |
+| ![Virtual mouse](docs/screenshot-vm.png) | ![4:3 viewport](docs/screenshot-43.png) |
+| ![HTML5 with Hubbub](docs/screenshot-html5.png) | ![CSS with libcss](docs/screenshot-css.png) |
+| ![Guestbook](docs/screenshot-guestbook.png) | ![Guestbook form](docs/screenshot-guestbook-form.png) |
 
 <p align="center">
-  <img src="docs/screenshot-emoji.png" alt="Emoji a color y tipografías con antialiasing" width="60%">
+  <img src="docs/screenshot-emoji.png" alt="Color emoji and antialiased fonts" width="60%">
 </p>
 
-## Características
+## Features
 
-### Motor y render
+### Engine and rendering
 
-- Parser HTML5 con **Hubbub** (MIT, de NetSurf) y fallback al parser legacy.
-- **libcss** para `<style>` y `<link rel="stylesheet">`.
-- Párrafos, títulos, listas, tablas, `pre`, `blockquote`, enlaces,
-  formularios, imágenes y entidades.
-- Imágenes PNG/JPEG/GIF/BMP con alfa y escalado (`stb_image`).
-- Fuente de página **Noto Sans Mono 8x16** con antialiasing de 4 bits,
-  regular y bold; fuente de UI **Noto Sans 13 px**.
-- **76 emoji a color** de Noto Color Emoji, 16x16.
-- Tema claro/oscuro, scrollbar y selección de enlaces.
-- **Anti-congelado:** límite de 512 KB por página, 20.000 nodos, 4 imágenes de
-  contenido y 64 etiquetas `<img>`. Si el sitio excede el presupuesto, muestra
-  un modal y vuelve a la start page.
-- **Mouse independiente del render:** mover el cursor no vuelve a maquetar la
-  página.
+- HTML5 parser built on **Hubbub** (MIT, from NetSurf), with a fallback to the
+  legacy parser.
+- **libcss** for `<style>` and `<link rel="stylesheet">`.
+- Paragraphs, headings, lists, tables, `pre`, `blockquote`, links, forms,
+  images and entities.
+- PNG/JPEG/GIF/BMP images with alpha and scaling (`stb_image`).
+- Page font **Noto Sans Mono 8x16** with 4-bit antialiasing, regular and bold;
+  UI font **Noto Sans 13 px**.
+- **76 color emoji** from Noto Color Emoji, 16x16.
+- Light/dark theme, scrollbar and link selection.
+- **Freeze protection:** 512 KB per page, 20,000 nodes, 4 content images and
+  64 `<img>` tags. If a site exceeds the budget, the browser shows a modal and
+  returns to the start page.
+- **Cursor independent from rendering:** moving the mouse never re-lays out
+  the page.
 
-### Hull y navegación
+### Hull and navigation
 
-- Barra superior oscura con pestañas, toolbar, omnibox, estrella, menú e
-  iconos Font Awesome.
-- Hasta **cuatro pestañas** con título, URL, scroll, selección e historial
-  propios.
-- Omnibox editable con cursor, selección, `Ctrl+A/C/V/X`, Home/End y clic.
-- Normalización de `dominio.tld` y `dominio.tld:puerto` a `http://...`.
-- Index nativo con logo, campo de dirección y bookmarks.
-- Menú con New tab, Reload, Bookmark, Home, Bookmarks, History, Settings,
-  About, Close tab y Exit.
+- Dark top bar with tabs, toolbar, omnibox, star button, menu and Font Awesome
+  icons.
+- Up to **four tabs**, each with its own title, URL, scroll position,
+  selection and history.
+- Editable omnibox with cursor, selection, `Ctrl+A/C/V/X`, Home/End and mouse
+  clicks.
+- `domain.tld` and `domain.tld:port` are normalized to `http://...`.
+- Native index page with logo, address field and bookmarks.
+- Menu with New tab, Reload, Bookmark, Home, Bookmarks, History, Settings,
+  About, Close tab and Exit.
 
-### Formularios
+### Forms
 
-| Control HTML | Acción |
+| HTML control | Behavior |
 |---|---|
-| `<a href>` (texto o imagen) | Navega a la URL resuelta; los placeholders `[alt]` también |
-| Submit de formulario GET | Navega con la query completa (hidden, select, check/radio) |
-| Enter en input de texto | Activa el primer submit del formulario |
-| Submit del guestbook | **POST real** con `application/x-www-form-urlencoded` |
-| Otro submit POST o con `<textarea>` | Modal de demo; no se envía |
-| Reset | Restaura los valores iniciales |
-| `button type=button` | Sin acción; muestra "This button has no action" |
-| Select | Muestra el `selected` y cicla opciones al activarlo |
-| Checkbox / radio | Marca/desmarca; los radios del mismo grupo son exclusivos |
+| `<a href>` (text or image) | Navigates to the resolved URL; `[alt]` placeholders too |
+| GET form submit | Navigates with the full query string (hidden, select, check/radio) |
+| Enter in a text input | Activates the first submit button of the form |
+| Guestbook submit | **Real POST** with `application/x-www-form-urlencoded` |
+| Any other POST or a `<textarea>` | Demo modal; nothing is sent |
+| Reset | Restores the initial values |
+| `button type=button` | No action; shows "This button has no action" |
+| Select | Shows the `selected` option and cycles on activation |
+| Checkbox / radio | Toggles; radios in the same group are exclusive |
 
-### Teclado y mouse virtual
+### On-screen keyboard and virtual mouse
 
-- Teclado de 4 filas × 11 columnas más Shift, Space, Del, Enter y Close.
-- Se abre al enfocar cualquier campo de texto; Select lo abre/cierra a mano.
-- Vista previa del campo activo dentro del panel.
-- El D-pad recorre también la fila de acciones.
-- Mouse virtual opcional con el stick izquierdo y **Cruz** como click.
+- 4×11 keyboard plus Shift, Space, Del, Enter and Close.
+- Opens when any text field is focused; Select toggles it manually.
+- Live preview of the active field inside the panel.
+- The D-pad also walks the action row.
+- Optional virtual mouse: left stick moves the cursor, **Cross** clicks.
 
-### Red
+### Networking
 
-- HTTP/1.1 sobre IPv4, DHCP y DNS con fallback `1.1.1.1`.
-- `Content-Length`, `Transfer-Encoding: chunked`, timeouts y tope de 1 MB.
-- **Cookies** de sesión en RAM (máximo 64), con dominio, path y
-  `Max-Age=0`.
-- **Redirecciones** 301/302/303/307/308, hasta cinco saltos.
-- Proxy HTTP opcional con URL absoluta en la request line.
+- HTTP/1.1 over IPv4, DHCP and DNS with a `1.1.1.1` fallback.
+- `Content-Length`, `Transfer-Encoding: chunked`, timeouts and a 1 MB cap.
+- **Session cookies** in RAM (max 64), with domain, path and `Max-Age=0`.
+- **Redirects** 301/302/303/307/308, up to five hops.
+- Optional HTTP proxy with an absolute URL in the request line.
 
-### JS por proxy
+### JavaScript via proxy
 
-`proxy/s2m_proxy.py` usa Chromium headless (`--dump-dom`) para ejecutar
-JavaScript, quitar `<script>` y devolver el DOM final. Los assets pasan sin
-ejecución. Incluye autotest:
+`proxy/s2m_proxy.py` uses headless Chromium (`--dump-dom`) to run JavaScript,
+strip `<script>` tags and return the final DOM. Assets pass through without
+execution. It ships with a self-test:
 
 ```sh
 python3 proxy/s2m_proxy.py --selftest
 ```
 
-## Compilar
+## Building
 
 ### Host (Linux)
 
-Requisitos: CMake ≥ 3.16 y un compilador C11.
+Requirements: CMake ≥ 3.16 and a C11 compiler.
 
 ```sh
 cmake -S . -B build/host -DCMAKE_BUILD_TYPE=Release
@@ -193,7 +194,7 @@ Previews:
 
 ### PlayStation 2
 
-Requiere [ps2dev](https://github.com/ps2dev/ps2dev) con `ps2sdk` y `gsKit`:
+Requires [ps2dev](https://github.com/ps2dev/ps2dev) with `ps2sdk` and `gsKit`:
 
 ```sh
 export PS2DEV="$HOME/ps2dev"
@@ -204,21 +205,21 @@ export PATH="$PS2DEV/ee/bin:$PS2DEV/bin:$PATH"
 make -f Makefile.ps2 -j"$(nproc)"
 ```
 
-Genera `s2m.elf` (≈11 MB con símbolos; ≈1,6 MB stripped). Los IRX de red,
-teclado y mouse van embebidos: no hacen falta archivos externos.
+This produces `s2m.elf` (≈11 MB with symbols; ≈1.6 MB stripped). The network,
+keyboard and mouse IRX modules are embedded, so no external files are needed.
 
-### Integración continua
+### Continuous integration
 
-`.github/workflows/ci.yml` compila y prueba en cada push y pull request:
+`.github/workflows/ci.yml` builds and tests on every push and pull request:
 
-- **Host:** CMake + `ctest` en Ubuntu.
-- **PS2:** `make -f Makefile.ps2` dentro de la imagen `ps2dev/ps2dev`, y
-  publica `s2m.elf` como artefacto.
+- **Host:** CMake + `ctest` on Ubuntu.
+- **PS2:** `make -f Makefile.ps2` inside the `ps2dev/ps2dev` image, publishing
+  `s2m.elf` as an artifact.
 
-### Regenerar fuentes y páginas
+### Regenerating fonts and pages
 
-Los atlases están versionados en `assets/` y `src/demo_pages.h`. Para
-regenerarlos hacen falta Pillow y las fuentes Noto del sistema:
+The atlases are versioned in `assets/` and `src/demo_pages.h`. Regenerating
+them requires Pillow and the system Noto fonts:
 
 ```sh
 python3 tools/gen_fonts.py
@@ -226,13 +227,13 @@ python3 tools/gen_emoji.py
 python3 tools/gen_pages.py
 ```
 
-Detalles y licencias: [`docs/FONTS.md`](docs/FONTS.md).
+Details and licenses: [`docs/FONTS.md`](docs/FONTS.md).
 
-## Uso rápido
+## Quick start
 
 ### PCSX2
 
-Para teclado y mouse USB:
+For USB keyboard and mouse:
 
 ```ini
 [USB1]
@@ -242,136 +243,137 @@ Type = hidkbd
 Type = hidmouse
 ```
 
-El pad por defecto usa un gamepad SDL; para probar con teclado, mapeá `[Pad1]`
-a teclas. Las teclas sintéticas con XTest deben mantenerse presionadas unos
-150–200 ms: PCSX2 no ve un `KeyPress`/`KeyRelease` instantáneo.
+The default pad uses an SDL gamepad; to test with a keyboard, map `[Pad1]` to
+keys. Synthetic XTest key presses must be held for about 150–200 ms: PCSX2
+does not see an instant `KeyPress`/`KeyRelease` pair.
 
-### Persistencia
+### Persistence
 
-Se intenta, en orden:
+Settings are tried in this order:
 
 1. `host:settings.ini` (PCSX2 / ps2link)
 2. `mc0:/S2M/settings.ini`
 3. `mass:/S2M/settings.ini`
 
-En PCSX2 con hostfs se escribe en el directorio de trabajo del emulador. En
-hardware real, si no hay `host:`, cae a memory card y después a USB. Si
-ninguno es escribible, la app avisa y mantiene los cambios en memoria.
+Under PCSX2 with hostfs the file is written to the emulator working directory.
+On real hardware, if `host:` is unavailable it falls back to the memory card
+and then to USB. If none is writable, the app warns and keeps changes in
+memory.
 
-## Controles
+## Controls
 
-| Entrada | Acción |
+| Input | Action |
 |---|---|
-| D-pad arriba/abajo | Scroll; en opciones/index, mover selección |
-| D-pad izquierda/derecha | Seleccionar enlace; en opciones, cambiar toggles |
-| Cruz | Abrir enlace / confirmar / enviar URL / escribir en el VK |
-| Triángulo | Atrás; en el VK, Enter |
-| Cuadrado | Adelante; en Bookmarks, borrar; en el VK, borrar |
-| Círculo | Recargar; volver en opciones; cerrar el VK |
-| L1 / R1 | Página arriba/abajo; cambiar pestaña de opciones; Shift/espacio en el VK |
-| L2 | Enfocar la omnibox |
-| R2 | Agregar/quitar bookmark |
-| L3 / R3 | Pestaña anterior / siguiente |
-| Select | Abrir opciones; abrir/cerrar el VK mientras editás |
-| Start | Salir; en el VK, cerrar |
-| Ctrl+L | Enfocar omnibox |
-| Ctrl+R | Recargar |
+| D-pad up/down | Scroll; in settings/index, move selection |
+| D-pad left/right | Select link; in settings, change toggles |
+| Cross | Open link / confirm / submit URL / type in the OSK |
+| Triangle | Back; in the OSK, Enter |
+| Square | Forward; in Bookmarks, delete; in the OSK, backspace |
+| Circle | Reload; back in settings; close the OSK |
+| L1 / R1 | Page up/down; switch settings tab; Shift/space in the OSK |
+| L2 | Focus the omnibox |
+| R2 | Add/remove bookmark |
+| L3 / R3 | Previous / next tab |
+| Select | Open settings; toggle the OSK while editing |
+| Start | Exit; in the OSK, close |
+| Ctrl+L | Focus omnibox |
+| Ctrl+R | Reload |
 | Ctrl+D | Bookmark |
-| Ctrl+O | Opciones |
-| Ctrl+P | Cambiar modo de proxy (Off / Auto HTTPS / Todo por proxy) |
+| Ctrl+O | Settings |
+| Ctrl+P | Cycle proxy mode (Off / Auto HTTPS / All via proxy) |
 | Ctrl+H | Home |
-| Ctrl+T / Ctrl+W | Nueva pestaña / cerrar pestaña |
-| Ctrl+M | Abrir/cerrar el menú superior |
-| Ctrl+Tab / Ctrl+Shift+Tab | Siguiente / anterior pestaña |
-| Mouse | Clic en hull, enlaces, bookmarks, opciones; rueda = scroll |
-| Stick izquierdo | Mueve el cursor virtual; Cruz = click izquierdo |
-| Stick derecho | Rueda del mouse: scroll arriba/abajo |
-| Tab / R3 | Siguiente campo de formulario; Shift+Tab / L3 anterior |
-| Enter / Cruz en botón | GET: navega; guestbook: POST real; otro POST/mensaje: modal demo |
+| Ctrl+T / Ctrl+W | New tab / close tab |
+| Ctrl+M | Open/close the top menu |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Mouse | Click hull, links, bookmarks, settings; wheel = scroll |
+| Left stick | Move the virtual cursor; Cross = left click |
+| Right stick | Mouse wheel: scroll up/down |
+| Tab / R3 | Next form field; Shift+Tab / L3 previous |
+| Enter / Cross on a button | GET: navigate; guestbook: real POST; other POST/message: demo modal |
 
-## Arquitectura
+## Architecture
 
-| Ruta | Contenido |
+| Path | Contents |
 |---|---|
-| `src/ps2_main.c` | Arranque, pestañas, vistas, eventos, URL, opciones |
-| `src/ps2_input.c` | Entrada USB HID de teclado y mouse |
-| `src/textinput.c` | Editor de texto |
-| `src/settings.c` | Settings, bookmarks, historial y persistencia |
-| `src/ui.c` | Carga, index, opciones, VK y cursor |
-| `src/ps2_net.c` | DHCP, DNS, HTTP, proxy, cookies y redirecciones |
-| `src/hull.c` | Pestañas, toolbar y omnibox |
-| `src/emoji.c` | Tabla de emoji y tokens |
-| `src/css.c` | Adaptador libcss → `S2M_Style` |
-| `src/html.c` | Parser legacy, captura de `<style>` y defaults |
-| `src/html5.c` | HTML5 con Hubbub → `S2M_Node` |
-| `src/layout.c` | Layout, imágenes y tablas |
-| `src/render.c` | Framebuffer, texto y tema |
-| `third_party/netsurf` | libcss, libparserutils, libwapcaplet y libhubbub (MIT) |
-| `proxy/s2m_proxy.py` | Proxy JS con Chromium headless |
+| `src/ps2_main.c` | Boot, tabs, views, events, URL handling, settings |
+| `src/ps2_input.c` | USB HID keyboard and mouse input |
+| `src/textinput.c` | Text editor |
+| `src/settings.c` | Settings, bookmarks, history and persistence |
+| `src/ui.c` | Loading screen, index, settings, OSK and cursor |
+| `src/ps2_net.c` | DHCP, DNS, HTTP, proxy, cookies and redirects |
+| `src/hull.c` | Tabs, toolbar and omnibox |
+| `src/emoji.c` | Emoji table and tokens |
+| `src/css.c` | libcss adapter → `S2M_Style` |
+| `src/html.c` | Legacy parser, `<style>` capture and defaults |
+| `src/html5.c` | HTML5 via Hubbub → `S2M_Node` |
+| `src/layout.c` | Layout, images and tables |
+| `src/render.c` | Framebuffer, text and theme |
+| `third_party/netsurf` | libcss, libparserutils, libwapcaplet and libhubbub (MIT) |
+| `proxy/s2m_proxy.py` | JavaScript proxy with headless Chromium |
 
-## Límites
+## Limits
 
 <details>
-<summary>Ver la lista completa de límites actuales</summary>
+<summary>Show the full list of current limits</summary>
 
-- **HTTPS/CONNECT:** no implementado en la consola. El proxy actual sólo
-  maneja HTTP; para HTTPS hace falta un proxy que termine TLS.
-- **JS:** sólo por proxy. No hay intérprete en la PS2.
-- **Proxy en PCSX2:** la NAT `Sockets` no siempre puede alcanzar la LAN del
-  host; probar con un VPS o una IP alcanzable.
-- **Mouse USB:** driver, cursor, botones y rueda implementados; la prueba
-  física con un mouse USB sigue pendiente.
-- **Texto:** la salida de Hubbub es UTF-8, pero el render sigue en Latin-1 más
-  76 emoji; otros code points se muestran como `?`. Sin fuentes web ni CJK.
-- **HTML5:** Hubbub construye el árbol; no hay scripts ni sandbox de DOM.
-  Límite de 20.000 nodos por página.
-- **Formularios:** los GET se envían como URL. El guestbook hace POST real; el
-  resto de los POST y los formularios con textarea quedan en modo demo. No hay
-  file upload ni validación de campos.
-- **Fondos:** sólo `body background` y colores de tabla; no hay
-  `background-image` CSS general ni gradientes.
-- **CSS:** libcss resuelve selectores y cascada, pero el layout sólo mapea
-  color, tipografía, alineación, whitespace, `display:none` y
-  `visibility`. Márgenes, padding, bordes, backgrounds, floats, flex/grid y
-  posicionamiento todavía no se aplican. `@import` no se sigue.
-- **Cookies:** jar de sesión en RAM, sin `HttpOnly`, `Secure` ni `SameSite`.
-- **Pestañas:** máximo cuatro, cache en RAM; no se restauran al reiniciar.
-- **4:3:** es un viewport de 640 px centrado en la salida 480p, no un cambio
-  de modo GS. En un TV 16:9 se ve con barras laterales.
+- **HTTPS/CONNECT:** not implemented on the console. The current proxy only
+  handles HTTP; HTTPS needs a proxy that terminates TLS.
+- **JavaScript:** proxy only. There is no interpreter on the PS2.
+- **Proxy under PCSX2:** the `Sockets` NAT cannot always reach the host LAN;
+  try a VPS or a reachable IP.
+- **USB mouse:** driver, cursor, buttons and wheel are implemented; physical
+  testing with a USB mouse is still pending.
+- **Text:** Hubbub outputs UTF-8, but the renderer stays on Latin-1 plus 76
+  emoji; other code points show as `?`. No web fonts or CJK.
+- **HTML5:** Hubbub builds the tree; there are no scripts or DOM sandbox.
+  20,000 nodes per page.
+- **Forms:** GET forms are sent as a URL. The guestbook sends a real POST;
+  other POST forms and forms with a textarea stay in demo mode. No file upload
+  or field validation.
+- **Backgrounds:** only `body background` and table colors; no general CSS
+  `background-image` or gradients.
+- **CSS:** libcss resolves selectors and cascade, but layout only maps color,
+  typography, alignment, whitespace, `display:none` and `visibility`. Margins,
+  padding, borders, backgrounds, floats, flex/grid and positioning are not
+  applied yet. `@import` is not followed.
+- **Cookies:** session jar in RAM, without `HttpOnly`, `Secure` or `SameSite`.
+- **Tabs:** maximum four, cached in RAM; they are not restored on restart.
+- **4:3:** this is a 640 px viewport centered in the 480p output, not a GS mode
+  change. On a 16:9 TV it shows side bars.
 
 </details>
 
-## Documentación
+## Documentation
 
-| Tema | Documento |
+| Topic | Document |
 |---|---|
-| Arquitectura | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| Interfaz Hull | [`docs/HULL_UI.md`](docs/HULL_UI.md) |
-| Red | [`docs/NETWORK.md`](docs/NETWORK.md) |
-| Proxy JS | [`docs/PROXY.md`](docs/PROXY.md) |
-| Pruebas | [`docs/TESTING.md`](docs/TESTING.md) |
-| Fuentes | [`docs/FONTS.md`](docs/FONTS.md) |
-| Plan y roadmap | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/ROADMAP.md`](docs/ROADMAP.md) |
-| Licencias | [`docs/LICENSING.md`](docs/LICENSING.md) · [`NOTICES.md`](NOTICES.md) |
+| Architecture | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| Hull UI | [`docs/HULL_UI.md`](docs/HULL_UI.md) |
+| Networking | [`docs/NETWORK.md`](docs/NETWORK.md) |
+| JavaScript proxy | [`docs/PROXY.md`](docs/PROXY.md) |
+| Testing | [`docs/TESTING.md`](docs/TESTING.md) |
+| Fonts | [`docs/FONTS.md`](docs/FONTS.md) |
+| Plan and roadmap | [`docs/PLAN.md`](docs/PLAN.md) · [`docs/ROADMAP.md`](docs/ROADMAP.md) |
+| Licensing | [`docs/LICENSING.md`](docs/LICENSING.md) · [`NOTICES.md`](NOTICES.md) |
 
-## Créditos
+## Credits
 
-- **Código:** MIT ([`LICENSE`](LICENSE)). Licencia en revisión si se absorbe
-  código GPL de NetSurf; ver [`docs/LICENSING.md`](docs/LICENSING.md).
-- **Iconos:** Font Awesome Free 6.x, CC BY 4.0.
-- **Fuentes:** Noto Sans y Noto Sans Mono, OFL-1.1.
+- **Code:** MIT ([`LICENSE`](LICENSE)). License under review if GPL code from
+  NetSurf is absorbed; see [`docs/LICENSING.md`](docs/LICENSING.md).
+- **Icons:** Font Awesome Free 6.x, CC BY 4.0.
+- **Fonts:** Noto Sans and Noto Sans Mono, OFL-1.1.
 - **Emoji:** Noto Color Emoji, OFL-1.1.
-- **Imágenes:** `stb_image`, dominio público / MIT.
-- **Parser y estilos:** libhubbub, libcss 0.9.2, libparserutils 0.2.5 y
-  libwapcaplet 0.4.3 de NetSurf 3.11, MIT.
-- **IRX:** ps2sdk, Academic Free License 2.0.
-- **Entrada USB y semántica de edición:** inspiradas en OptiCraft Heritage
-  (MIT); no se copió el motor del juego.
+- **Images:** `stb_image`, public domain / MIT.
+- **Parser and styles:** libhubbub, libcss 0.9.2, libparserutils 0.2.5 and
+  libwapcaplet 0.4.3 from NetSurf 3.11, MIT.
+- **IRX modules:** ps2sdk, Academic Free License 2.0.
+- **USB input and editing semantics:** inspired by OptiCraft Heritage (MIT);
+  no game engine code was copied.
 
-## Licencia
+## License
 
 [MIT](LICENSE) © 2026 S2M Browser contributors.
 
 ---
 
-<p align="center"><sub>Hecho para una consola de 2000 con 32 MB de RAM.</sub></p>
+<p align="center"><sub>Built for a console from 2000 with 32 MB of RAM.</sub></p>
