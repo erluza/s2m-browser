@@ -1,5 +1,6 @@
 #include "s2m.h"
 #include "../src/demo_images.h"
+#include "../src/route.h"
 #include "../src/settings.h"
 #include "../src/textinput.h"
 
@@ -199,7 +200,10 @@ int main(void)
         S2M_Profile p;
         int idx;
         s2m_profile_init(&p);
-        CHECK(p.nbookmarks >= 1);
+        CHECK(p.nbookmarks == 4);
+        CHECK(s2m_profile_bookmark_find(&p, "http://theoldnet.com/lite") >= 0);
+        CHECK(p.settings.proxy_mode == S2M_PROXY_HTTPS);
+        CHECK(strcmp(p.settings.proxy, "auto") == 0);
         idx = s2m_profile_bookmark_add(&p, "Prueba", "http://example.org/");
         CHECK(idx >= 0);
         CHECK(s2m_profile_bookmark_find(&p, "http://example.org/") == idx);
@@ -306,6 +310,85 @@ int main(void)
             if (found != NULL)
                 CHECK((found->style.color & 0xFFFFFF) == 0x008800);
         }
+    }
+
+    /* Proxy routing & URL parsing policy tests. */
+    {
+        S2M_RouteUrl u;
+        char err[128], host[128], port[16], ep[160], caps[128];
+        int use_proxy = -1;
+
+        CHECK(s2m_route_parse_url("https://example.com/a?x=1#frag", &u, err,
+                                  (int)sizeof(err)) == 0);
+        CHECK(u.is_https == 1);
+        CHECK(strcmp(u.scheme, "https") == 0);
+        CHECK(strcmp(u.host, "example.com") == 0);
+        CHECK(strcmp(u.port, "443") == 0);
+        CHECK(strcmp(u.host_hdr, "example.com") == 0);
+        CHECK(strcmp(u.path, "/a?x=1") == 0);
+
+        CHECK(s2m_route_parse_url("http://theoldnet.com:8080?q=ps2", &u, err,
+                                  (int)sizeof(err)) == 0);
+        CHECK(u.is_https == 0);
+        CHECK(strcmp(u.port, "8080") == 0);
+        CHECK(strcmp(u.host_hdr, "theoldnet.com:8080") == 0);
+        CHECK(strcmp(u.path, "/?q=ps2") == 0);
+        CHECK(s2m_route_parse_url("ftp://example.com/", &u, err,
+                                  (int)sizeof(err)) != 0);
+
+        CHECK(s2m_route_resolve_proxy("192.168.1.42", NULL, host,
+                                      (int)sizeof(host), port,
+                                      (int)sizeof(port)) == 1);
+        CHECK(strcmp(host, "192.168.1.42") == 0);
+        CHECK(strcmp(port, "8080") == 0);
+
+        CHECK(s2m_route_resolve_proxy("http://10.0.0.2:9000", NULL, host,
+                                      (int)sizeof(host), port,
+                                      (int)sizeof(port)) == 1);
+        CHECK(strcmp(host, "10.0.0.2") == 0);
+        CHECK(strcmp(port, "9000") == 0);
+
+        CHECK(s2m_route_resolve_proxy("auto", NULL, host, (int)sizeof(host),
+                                      port, (int)sizeof(port)) == 0);
+        CHECK(s2m_route_resolve_proxy("auto", "192.168.1.10:8080", host,
+                                      (int)sizeof(host), port,
+                                      (int)sizeof(port)) == 1);
+        s2m_route_format_proxy("auto", "192.168.1.10:8080", ep,
+                               (int)sizeof(ep));
+        CHECK(strcmp(ep, "192.168.1.10:8080") == 0);
+
+        /* OFF: HTTP direct ok, HTTPS blocked */
+        CHECK(s2m_route_decide("http://info.cern.ch/", S2M_PROXY_OFF,
+                               "auto", "192.168.1.10:8080", &use_proxy,
+                               err, (int)sizeof(err)) == 0);
+        CHECK(use_proxy == 0);
+        CHECK(s2m_route_decide("https://example.com/", S2M_PROXY_OFF,
+                               "auto", "192.168.1.10:8080", &use_proxy,
+                               err, (int)sizeof(err)) != 0);
+
+        /* HTTPS mode (default): HTTP direct, HTTPS via proxy */
+        CHECK(s2m_route_decide("http://theoldnet.com/lite", S2M_PROXY_HTTPS,
+                               "auto", NULL, &use_proxy,
+                               err, (int)sizeof(err)) == 0);
+        CHECK(use_proxy == 0);
+        CHECK(s2m_route_decide("https://example.com/", S2M_PROXY_HTTPS,
+                               "auto", NULL, &use_proxy,
+                               err, (int)sizeof(err)) != 0);
+        CHECK(s2m_route_decide("https://example.com/", S2M_PROXY_HTTPS,
+                               "auto", "192.168.1.10:8080", &use_proxy,
+                               err, (int)sizeof(err)) == 0);
+        CHECK(use_proxy == 1);
+
+        /* ALL mode: both HTTP and HTTPS via proxy */
+        CHECK(s2m_route_decide("http://theoldnet.com/", S2M_PROXY_ALL,
+                               "192.168.1.10", NULL, &use_proxy,
+                               err, (int)sizeof(err)) == 0);
+        CHECK(use_proxy == 1);
+        CHECK(s2m_route_next_mode(S2M_PROXY_OFF) == S2M_PROXY_HTTPS);
+        CHECK(s2m_route_next_mode(S2M_PROXY_HTTPS) == S2M_PROXY_ALL);
+        CHECK(s2m_route_next_mode(S2M_PROXY_ALL) == S2M_PROXY_OFF);
+        s2m_route_caps_header(640, caps, (int)sizeof(caps));
+        CHECK(strstr(caps, "vw=640") != NULL);
     }
 
     free(layout);

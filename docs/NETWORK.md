@@ -58,11 +58,13 @@ La red se levanta en la **pantalla de carga**, antes del index, si
   `select`; luego se vuelve a bloqueante y se usan timeouts de socket.
 - DNS: `gethostbyname`; el DHCP de PCSX2 suele dar un DNS muerto, así que
   se fija `1.1.1.1` al terminar DHCP y además hay reintento si falla.
-- Proxy: `Proxy` en Options (`host:port`). El cliente conecta al proxy y
-  manda la URL absoluta en la request line.
+- **Modos de proxy (`Ctrl+P` / Options):** `Off` (HTTP directo),
+  `Auto` (HTTP directo + HTTPS vía proxy, default) y `All` (todo por
+  proxy), con `proxy=auto` por defecto y autodescubrimiento UDP `8081`.
+- Sin TLS nativo en la consola: `https://` se enruta por el proxy S2M
+  que termina TLS, adapta la página y devuelve HTTP/1.1.
 - Tope de respuesta: 1 MB.
 - La omnibox normaliza `dominio.tld` y `dominio.tld:puerto` a `http://`.
-- Sin TLS: `https://` se rechaza con un mensaje. El proxy resuelve eso.
 
 ## Cookies
 
@@ -86,7 +88,9 @@ reinicios. Reset settings llama a `s2m_ps2_net_clear_cookies()`.
 - resuelve `Location` absoluto o relativo con `s2m_url_join()`;
 - libera el body anterior y repite el GET;
 - corta en cinco saltos con "too many redirects";
-- si un 3xx no trae `Location`, lo devuelve como error informado.
+- si un 3xx no trae `Location`, lo devuelve como error informado;
+- si un 3xx cambia `http://` → `https://`, el cliente conmuta al proxy
+  automáticamente según el `Proxy mode`.
 
 ## Problemas vistos
 

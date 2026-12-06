@@ -49,6 +49,12 @@ static char *read_file(const char *path, int *out_len)
     return buf;
 }
 
+static int is_web_url(const char *s)
+{
+    return strncasecmp(s, "http://", 7) == 0 ||
+           strncasecmp(s, "https://", 8) == 0;
+}
+
 static int host_image_loader(const char *src, const char *base,
                             unsigned char **data, int *len, void *user)
 {
@@ -57,9 +63,9 @@ static int host_image_loader(const char *src, const char *base,
     (void)user;
     if (src == NULL || base == NULL)
         return -1;
-    if (strncasecmp(src, "http://", 7) == 0) {
+    if (is_web_url(src)) {
         snprintf(url, sizeof(url), "%s", src);
-    } else if (strncmp(base, "http://", 7) == 0) {
+    } else if (is_web_url(base)) {
         if (s2m_url_join(base, src, url, (int)sizeof(url)) != 0)
             return -1;
     } else if (strncmp(base, "file://", 7) == 0) {
@@ -77,9 +83,11 @@ static int host_image_loader(const char *src, const char *base,
     } else {
         snprintf(url, sizeof(url), "file://%s", src);
     }
-    if (strncmp(url, "http://", 7) == 0) {
+    if (is_web_url(url)) {
         S2M_HttpResponse r;
         char err[256];
+        if (!s2m_http_allows_url(url))
+            return -1;
         memset(&r, 0, sizeof(r));
         if (s2m_http_get(url, &r, err, (int)sizeof(err)) != 0)
             return -1;
@@ -117,8 +125,10 @@ static void usage(const char *argv0)
             "  --scroll N      first visible line in pixels (default 0)\n"
             "  --select N      highlight link N\n"
             "  --print         print layout to stdout\n"
-            "  --post BODY     send a POST body to the URL (host test)\n"
-            "  --hull          draw the Hull tab strip and toolbar\n"
+            "  --post BODY        send a POST body to the URL (host test)\n"
+            "  --proxy HOST:PORT  route HTTPS (or all) through S2M proxy\n"
+            "  --proxy-mode MODE  off | https (default) | all\n"
+            "  --hull             draw the Hull tab strip and toolbar\n"
             "  --ui MODE       preview start|options|loading (needs --ppm)\n",
             argv0);
 }
@@ -133,6 +143,8 @@ int main(int argc, char **argv)
     int hull = 0;
     const char *ui_mode = NULL;
     const char *post_body = NULL;
+    const char *proxy = NULL;
+    const char *proxy_mode = NULL;
     int i;
     char *html = NULL;
     int html_len = 0;
@@ -164,6 +176,10 @@ int main(int argc, char **argv)
             do_print = 1;
         } else if (strcmp(argv[i], "--post") == 0 && i + 1 < argc) {
             post_body = argv[++i];
+        } else if (strcmp(argv[i], "--proxy") == 0 && i + 1 < argc) {
+            proxy = argv[++i];
+        } else if (strcmp(argv[i], "--proxy-mode") == 0 && i + 1 < argc) {
+            proxy_mode = argv[++i];
         } else if (strcmp(argv[i], "--hull") == 0) {
             hull = 1;
         } else if (strcmp(argv[i], "--ui") == 0 && i + 1 < argc) {
@@ -208,9 +224,6 @@ int main(int argc, char **argv)
             }
         }
         s2m_profile_init(&p);
-        s2m_profile_bookmark_add(&p, "CERN - The first website", "http://info.cern.ch/");
-        s2m_profile_bookmark_add(&p, "Example Domain", "http://example.com/");
-        s2m_profile_bookmark_add(&p, "S2M index", "s2m://index");
         fb = (uint32_t *)malloc((size_t)width * (size_t)height * 4);
         if (fb == NULL)
             return 1;
@@ -218,6 +231,7 @@ int main(int argc, char **argv)
         st.tab_title = "New Tab";
         st.url = "s2m://start";
         st.can_back = 1;
+        st.proxy_mode = p.settings.proxy_mode;
         if (strcmp(ui_mode, "loading") == 0) {
             s2m_ui_loading_draw(fb, width, height, 62, "Starting network",
                                 "DHCP, link and DNS", &logo);
@@ -251,6 +265,17 @@ int main(int argc, char **argv)
         width = 160;
     if (height < 64)
         height = 64;
+    s2m_http_set_viewport(width);
+    if (proxy != NULL)
+        s2m_http_set_proxy(proxy);
+    if (proxy_mode != NULL) {
+        if (strcmp(proxy_mode, "off") == 0)
+            s2m_http_set_proxy_mode(0);
+        else if (strcmp(proxy_mode, "all") == 0)
+            s2m_http_set_proxy_mode(2);
+        else
+            s2m_http_set_proxy_mode(1);
+    }
 
     if (strncasecmp(input, "http://", 7) == 0 ||
         strncasecmp(input, "https://", 8) == 0) {

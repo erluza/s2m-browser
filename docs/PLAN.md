@@ -325,11 +325,44 @@ FPS de la página.
 **Aceptación:** `./build/host/s2m-tests` pasa; `s2m-host --post` contra
 `tests/post_echo.py` devuelve el cuerpo; `s2m.elf` compila.
 
+## Fase 17 — Switch HTTP/HTTPS y proxy PS2 preconfigurado
+
+- **Favorito por defecto:** `http://theoldnet.com/lite` en
+  `s2m_profile_init()` y hasta cuatro bookmarks visibles en la Start page.
+- **Módulo único de ruteo (`src/route.c` / `src/route.h`):**
+  - `S2M_PROXY_OFF` (sólo HTTP directo), `S2M_PROXY_HTTPS` (default: HTTP
+    directo + HTTPS vía proxy) y `S2M_PROXY_ALL` (todo por proxy).
+  - Reemplaza los bloqueos dispersos de `https://` en `ps2_main.c`,
+    `ps2_net.c`, `http.c` y `host_main.c`, e incluye carga de imágenes/CSS
+    `https://` y saltos 3xx `http://` → `https://`.
+- **Preconfiguración navegador ↔ proxy:**
+  - Puerto TCP por defecto `8080` y beacon UDP `8081` para descubrir
+    el proxy en LAN cuando `proxy=auto`. IP sin puerto asume `:8080`.
+  - Cabeceras `X-S2M-Client` y `X-S2M-Caps` (`vw`, `html=512k`, `img=4`,
+    `imgmax=64`, `fmt=png,jpg,gif,bmp`, `css=lite`).
+  - Switch rápido en tiempo real: `Ctrl+P`, fila `Proxy mode` y botón
+    `Find LAN proxy` en Options → Settings, más indicador en el Hull.
+- **Proxy multiplataforma (`proxy/s2m_proxy.py`):**
+  - Python 3 stdlib (cero dependencias obligatorias) con terminación TLS,
+    `GET`/`POST`, `Cookie`/`Set-Cookie`, descompresión gzip/deflate, caché
+    LRU, página local `http://<ip>:8080/`, destilado HTML/CSS para límites
+    de PS2 (`<= 448 KB`, `<= 48` `<img>`, `<= 8` `<style>`, `<= 15 000`
+    nodos), adaptación de imágenes (Pillow opcional: redimensión `720x240`
+    y WebP/AVIF → JPEG/PNG), modo JS opcional (`--js off|auto|always`) y
+    lanzadores `start_proxy_linux.sh` / `start_proxy_windows.bat`.
+
+**Aceptación:** `python3 proxy/s2m_proxy.py --selftest` pasa (HTTP, HTTPS,
+POST, destilado PS2, discovery UDP); `./build/host/s2m-tests` y ASAN
+pasan; `s2m-host --proxy` carga HTTPS; `s2m.elf` compila limpio.
+
 ## Pendiente (sin ambigüedad)
 
-1. **HTTPS por proxy**: CONNECT o proxy que termine TLS y entregue HTTP.
-2. **Proxy JS alcanzable desde PCSX2**: VPS o IP pública; la NAT `Sockets`
-   no siempre enruta a la LAN del host.
+1. **Prueba en hardware real PS2 + LAN:** validar autodescubrimiento UDP
+   `8081` y navegación HTTPS en consola física y en Windows Defender
+   Firewall.
+2. **Proxy JS alcanzable desde PCSX2:** la NAT `Sockets` de PCSX2 no
+   siempre enruta a la LAN del host (sí funciona en PS2 real en LAN o vía
+   IP alcanzable).
 3. **Mouse USB físico**: driver/cursor/botones/rueda implementados y
    conservados; no es requisito de aceptación ni bloquea releases.
 4. **Persistencia en mass/mc real**: verificada en PCSX2 con hostfs;

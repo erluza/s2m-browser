@@ -1,77 +1,90 @@
-# Proxy JS (Chromium headless)
+# Proxy S2M (HTTP/HTTPS y adaptación para PS2)
 
-La PS2 no ejecuta JavaScript. `proxy/s2m_proxy.py` es un proxy HTTP
-forward que:
+`proxy/s2m_proxy.py` es un proxy forward preconfigurado en Python 3
+(stdlib pura, sin dependencias obligatorias) pensado para correr con un
+solo comando en Linux y Windows y servir páginas modernas a una PS2 en
+la red local.
 
-1. recibe `GET http://destino/...` desde la consola;
-2. carga la página en Chromium headless con `--dump-dom`;
-3. deja que el JS se ejecute y muta el DOM;
-4. elimina `<script>`;
-5. devuelve el DOM final como HTML.
+## Qué resuelve
 
-La consola parsea y dibuja ese HTML como cualquier otra página. Los
-assets (imágenes, CSS, fuentes, JSON) no se ejecutan: se piden al origen y
-se devuelven tal cual.
+1. **HTTPS sin TLS en la PS2:** el navegador envía `GET https://...` o
+   `POST https://...` al proxy por HTTP plano en la LAN; el proxy termina
+   TLS, descomprime `gzip`/`deflate`, conserva `Set-Cookie`/`Cookie` y
+   devuelve `HTTP/1.1` con `Connection: close`.
+2. **Adaptación a la capacidad de la PS2 (`X-S2M-Caps`):**
+   - Elimina `<script>`, `<svg>`, `<template>`, `<canvas>`, `<video>`,
+     `<audio>` y píxeles de tracking; desenvuelve `<noscript>`.
+   - Limita a `<= 48` etiquetas `<img>` (bajo el corte duro de 64 de
+     S2M), `<= 8` bloques `<style>` / `48 KB` de CSS y `<= 448 KB` de
+     HTML (bajo el límite de 512 KB) / `<= 15 000` nodos.
+   - Con `Pillow` instalado (opcional): redimensiona imágenes al ancho del
+     viewport (`720`/`640` x `360`) y transcodifica WebP/AVIF a
+     JPEG/PNG compatibles con `stb_image`.
+   - Caché LRU en memoria de 32 MB para assets e imágenes repetidas.
+3. **Preconfiguración y autodescubrimiento LAN:**
+   - Escucha en `0.0.0.0:8080` (TCP) y responde al beacon UDP
+     `S2M_PROXY_DISCOVER_V1` en el puerto `8081`.
+   - En la PS2, `Proxy` viene por defecto en `auto` y `Proxy mode` en
+     `Auto (HTTPS Proxy)`: `http://` navega directo y `https://` pasa por
+     el proxy descubierto automáticamente.
 
-## Requisitos
+## Cómo correrlo
 
-- Python 3.10+ (stdlib).
-- Chromium o Google Chrome en `PATH`, o `S2M_BROWSER=/ruta/al/navegador`.
-- La PS2 debe poder alcanzar el host del proxy por HTTP.
-
-## Arranque
+### Linux
 
 ```sh
+./proxy/start_proxy_linux.sh
+# o manualmente:
 python3 proxy/s2m_proxy.py --port 8080
-# o:
-S2M_BROWSER=/usr/bin/chromium python3 proxy/s2m_proxy.py --port 8080
 ```
 
-En la PS2:
+Si hay firewall activo en la PC:
 
-1. Options → Proxy = `IP_DEL_HOST:8080`.
-2. Abrir una URL `http://...`.
+```sh
+sudo ufw allow 8080/tcp
+sudo ufw allow 8081/udp
+```
 
-El cliente manda la URL absoluta en la request line, como un proxy
-forward normal.
+### Windows
 
-## Selftest
+Doble clic en `proxy\start_proxy_windows.bat` (o en consola
+`py -3 proxy\s2m_proxy.py`). Si Windows Defender Firewall bloquea la
+conexión de la PS2 en red privada, permití acceso en red privada o ejecutá
+una vez como Administrador:
+
+```bat
+netsh advfirewall firewall add rule name="S2M Proxy TCP" dir=in action=allow protocol=TCP localport=8080 profile=private
+netsh advfirewall firewall add rule name="S2M Proxy UDP" dir=in action=allow protocol=UDP localport=8081 profile=private
+```
+
+## Switch en el navegador (HTTP / HTTPS)
+
+- **`Ctrl+P`**, icono de escudo en el Hull, menú `Proxy mode` u
+  `Options -> Settings -> Proxy mode`:
+  - `Off (HTTP only)`: todo directo; bloquea `https://`.
+  - `Auto (HTTPS Proxy)` *(default)*: `http://` directo, `https://` por
+    proxy (incluye saltos `301/302` de HTTP a HTTPS).
+  - `All via Proxy`: `http://` y `https://` por proxy (útil en sitios
+    HTTP pesados como la portada de `theoldnet.com/`).
+- `Options -> Settings -> Find LAN proxy`: re-escanea la LAN por UDP
+  `8081` y fija la IP detectada.
+
+## Modo JS opcional
+
+Por defecto (`--js off`), el proxy no lanza Chromium para responder en
+milisegundos sin dependencias. Si querés renderizar SPAs con Chromium,
+Chrome o Edge (`msedge` en Windows):
+
+```sh
+python3 proxy/s2m_proxy.py --js auto    # o --js always
+```
+
+## Verificación
 
 ```sh
 python3 proxy/s2m_proxy.py --selftest
 ```
 
-El test levanta un origen local con un `<script>` que cambia el DOM y
-verifica que el proxy devuelva `JS OK`, es decir, que Chromium ejecutó el
-script. Resultado esperado:
-
-```
-selftest OK: Chromium executed JS
-```
-
-Prueba manual desde el host:
-
-```sh
-curl -x http://127.0.0.1:8080 http://example.com/ | head
-```
-
-## Límites
-
-- **Sólo HTTP.** `https://` y `CONNECT` devuelven 501. Para HTTPS hace
-  falta un proxy que termine TLS.
-- No reescribe links ni assets; la consola resuelve relativos contra la
-  URL original y usa el mismo proxy para las imágenes.
-- `--dump-dom` espera una ventana de tiempo virtual de 5 s; páginas que
-  cargan tarde pueden quedar incompletas.
-- No hay autenticación, caché ni límite de tamaño. No exponer el puerto a
-  Internet sin firewall.
-- La NAT `Sockets` de PCSX2 no siempre enruta a la LAN del host. Si la
-  PS2 no conecta, usar un VPS, un túnel o una IP alcanzable; `localhost`
-  desde la PS2 no es el host.
-
-## Seguridad
-
-El proxy ejecuta páginas arbitrarias en Chromium headless con
-`--no-sandbox` (necesario en muchos contenedores). Usalo en una red de
-confianza, con el puerto cerrado hacia afuera, y preferí un usuario sin
-privilegios. Chromium corre con un `--user-data-dir` temporal por request.
+Prueba HTTP, terminación TLS HTTPS real, POST, `Set-Cookie`/redirect,
+destilado de HTML pesado (>512 KB y >64 `<img>`), adaptación de imágenes y
+descubrimiento UDP `8081`.

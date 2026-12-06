@@ -1,4 +1,5 @@
 #include "ps2_net.h"
+#include "route.h"
 
 #include <tamtypes.h>
 #include <kernel.h>
@@ -31,7 +32,10 @@ extern int lwip_fcntl(int fd, int cmd, int val);
 
 static int g_inited;
 static int g_online;
-static char g_proxy[160];
+static char g_proxy[256];
+static char g_proxy_discovered[128];
+static int g_proxy_mode = S2M_PROXY_HTTPS;
+static int g_viewport = 720;
 
 typedef struct {
     char domain[96];
@@ -115,7 +119,7 @@ static void cookie_add(const char *host, const char *header, int hlen)
     if (*name == 0)
         return;
     if (domain[0] == 0)
-        snprintf(domain, sizeof(domain), "%s", host);
+        snprintf(domain, sizeof(domain), "%.95s", host);
     if (path[0] == 0)
         strcpy(path, "/");
     if (!host_matches(host, domain))
@@ -210,6 +214,128 @@ static int wait_dhcp(int ms)
 void s2m_ps2_net_set_proxy(const char *proxy)
 {
     snprintf(g_proxy, sizeof(g_proxy), "%s", proxy != NULL ? proxy : "");
+    if (strcasecmp(g_proxy, "auto") != 0)
+        g_proxy_discovered[0] = 0;
+}
+
+void s2m_ps2_net_set_proxy_mode(int mode)
+{
+    if (mode < S2M_PROXY_OFF || mode > S2M_PROXY_ALL)
+        mode = S2M_PROXY_HTTPS;
+    g_proxy_mode = mode;
+}
+
+void s2m_ps2_net_set_viewport(int width)
+{
+    if (width >= 160 && width <= 1280)
+        g_viewport = width;
+}
+
+void s2m_ps2_net_proxy_status(char *buf, int cap)
+{
+    char ep[280];
+    if (buf == NULL || cap <= 0)
+        return;
+    s2m_route_format_proxy(g_proxy, g_proxy_discovered, ep, (int)sizeof(ep));
+    snprintf(buf, (size_t)cap, "%s (%s)",
+             s2m_route_mode_label(g_proxy_mode),
+             ep[0] != 0 ? ep : "no proxy");
+}
+
+int s2m_ps2_net_discover_proxy(char *out, int cap, int timeout_ms)
+{
+    int fd;
+    int bc = 1;
+    struct sockaddr_in dst;
+    struct sockaddr_in from;
+    socklen_t fromlen = sizeof(from);
+    t_ip_info info;
+    fd_set rf;
+    struct timeval tv;
+    char rbuf[128];
+    int n;
+    int port = S2M_PROXY_DEFAULT_PORT;
+    if (out != NULL && cap > 0)
+        out[0] = 0;
+    if (!g_online)
+        return -1;
+    fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0)
+        return -1;
+    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &bc, sizeof(bc));
+
+    memset(&dst, 0, sizeof(dst));
+    dst.sin_family = AF_INET;
+    dst.sin_port = htons(S2M_PROXY_DISCOVER_PORT);
+    dst.sin_addr.s_addr = (unsigned int)PP_HTONL(0xFFFFFFFFUL);
+    sendto(fd, S2M_PROXY_DISCOVER_MAGIC, strlen(S2M_PROXY_DISCOVER_MAGIC), 0,
+           (struct sockaddr *)&dst, sizeof(dst));
+
+    if (ps2ip_getconfig("sm0", &info) >= 0 && info.ipaddr.s_addr != 0 &&
+        info.netmask.s_addr != 0) {
+        unsigned int bcast = (unsigned int)info.ipaddr.s_addr |
+                             ~(unsigned int)info.netmask.s_addr;
+        if (bcast != 0xFFFFFFFFu) {
+            dst.sin_addr.s_addr = bcast;
+            sendto(fd, S2M_PROXY_DISCOVER_MAGIC,
+                   strlen(S2M_PROXY_DISCOVER_MAGIC), 0,
+                   (struct sockaddr *)&dst, sizeof(dst));
+        }
+    }
+
+    if (timeout_ms <= 0)
+        timeout_ms = 250;
+    FD_ZERO(&rf);
+    FD_SET(fd, &rf);
+    tv.tv_sec = timeout_ms / 1000;
+    tv.tv_usec = (timeout_ms % 1000) * 1000;
+    n = select(fd + 1, &rf, NULL, NULL, &tv);
+    if (n <= 0) {
+        close(fd);
+        return -1;
+    }
+    n = (int)recvfrom(fd, rbuf, sizeof(rbuf) - 1, 0,
+                      (struct sockaddr *)&from, &fromlen);
+    close(fd);
+    if (n <= 0)
+        return -1;
+    rbuf[n] = 0;
+    if (strncmp(rbuf, "S2M_PROXY_HERE", 14) != 0)
+        return -1;
+    {
+        const char *p = strstr(rbuf, "port=");
+        if (p != NULL) {
+            int pv = atoi(p + 5);
+            if (pv >= 1 && pv <= 65535)
+                port = pv;
+        }
+    }
+    {
+        unsigned int fa = (unsigned int)ntohl(from.sin_addr.s_addr);
+        snprintf(g_proxy_discovered, sizeof(g_proxy_discovered),
+                 "%u.%u.%u.%u:%d",
+                 (fa >> 24) & 0xFFu, (fa >> 16) & 0xFFu,
+                 (fa >> 8) & 0xFFu, fa & 0xFFu, port);
+    }
+    if (out != NULL && cap > 0)
+        snprintf(out, (size_t)cap, "%s", g_proxy_discovered);
+    return 0;
+}
+
+int s2m_ps2_net_allows_url(const char *url, char *err, int errcap)
+{
+    int use_proxy = 0;
+    if (s2m_route_decide(url, g_proxy_mode, g_proxy, g_proxy_discovered,
+                         &use_proxy, err, errcap) == 0)
+        return 1;
+    if (g_online && strcasecmp(g_proxy, "auto") == 0 &&
+        g_proxy_discovered[0] == 0 &&
+        s2m_ps2_net_discover_proxy(NULL, 0, 250) == 0) {
+        if (s2m_route_decide(url, g_proxy_mode, g_proxy, g_proxy_discovered,
+                             &use_proxy, err, errcap) == 0)
+            return 1;
+    }
+    return 0;
 }
 
 int s2m_ps2_net_ready(void)
@@ -306,47 +432,12 @@ int s2m_ps2_net_init(char *err, int errcap)
         dns_setserver(0, (ip_addr_t *)&dns);
     }
     g_online = 1;
+    if (strcasecmp(g_proxy, "auto") == 0 && g_proxy_discovered[0] == 0)
+        s2m_ps2_net_discover_proxy(NULL, 0, 250);
     return 0;
 }
 
 /* ---------------------------------------------------------------- HTTP */
-
-typedef struct {
-    char host[128];
-    char port[8];
-    char path[512];
-} NetUrl;
-
-static int parse_url(const char *url, NetUrl *u, char *err, int cap)
-{
-    const char *p, *slash;
-    int n;
-    memset(u, 0, sizeof(*u));
-    if (url == NULL || strncasecmp(url, "http://", 7) != 0) {
-        seterr(err, cap, "only http:// is supported");
-        return -1;
-    }
-    p = url + 7;
-    slash = strchr(p, '/');
-    n = slash != NULL ? (int)(slash - p) : (int)strlen(p);
-    if (n <= 0 || n >= (int)sizeof(u->host)) {
-        seterr(err, cap, "bad host");
-        return -1;
-    }
-    memcpy(u->host, p, (size_t)n);
-    u->host[n] = 0;
-    {
-        char *colon = strrchr(u->host, ':');
-        if (colon != NULL) {
-            *colon = 0;
-            snprintf(u->port, sizeof(u->port), "%s", colon + 1);
-        } else {
-            strcpy(u->port, "80");
-        }
-    }
-    snprintf(u->path, sizeof(u->path), "%s", slash != NULL ? slash : "/");
-    return 0;
-}
 
 static const char *ci_find(const char *hay, const char *needle)
 {
@@ -444,7 +535,7 @@ static int parse_ipv4(const char *s, unsigned int *out)
     if (digits == 0)
         return -1;
     v = (v << 8) | (unsigned int)part;
-    *out = v;
+    *out = htonl(v);
     return 0;
 }
 
@@ -454,10 +545,11 @@ static int http_once(const char *method, const char *url,
                      char *final_url, int final_cap, char *location,
                      int location_cap, char *err, int errcap)
 {
-    NetUrl u;
+    S2M_RouteUrl u;
+    int use_proxy = 0;
     struct sockaddr_in addr;
     struct hostent *he;
-    unsigned long ip;
+    unsigned int ip = 0;
     int fd;
     char req[4096];
     int reqlen;
@@ -470,30 +562,36 @@ static int http_once(const char *method, const char *url,
     char *p;
     const char *he_end;
     char cookie[2048];
+    char caps[128];
     if (location != NULL && location_cap > 0)
         location[0] = 0;
 
-    if (parse_url(url, &u, err, errcap) != 0)
+    if (s2m_route_parse_url(url, &u, err, errcap) != 0)
         return -1;
+    if (s2m_route_decide(url, g_proxy_mode, g_proxy, g_proxy_discovered,
+                         &use_proxy, err, errcap) != 0) {
+        if (g_online && strcasecmp(g_proxy, "auto") == 0 &&
+            g_proxy_discovered[0] == 0 &&
+            s2m_ps2_net_discover_proxy(NULL, 0, 250) == 0 &&
+            s2m_route_decide(url, g_proxy_mode, g_proxy, g_proxy_discovered,
+                             &use_proxy, err, errcap) == 0) {
+            /* discovered lazily */
+        } else {
+            return -1;
+        }
+    }
 
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     {
-        char connect_host[128];
-        char connect_port[8];
-        if (g_proxy[0] != 0) {
-            const char *colon = strrchr(g_proxy, ':');
-            if (colon != NULL) {
-                int n = (int)(colon - g_proxy);
-                if (n >= (int)sizeof(connect_host))
-                    n = (int)sizeof(connect_host) - 1;
-                memcpy(connect_host, g_proxy, (size_t)n);
-                connect_host[n] = 0;
-                snprintf(connect_port, sizeof(connect_port), "%s", colon + 1);
-            } else {
-                snprintf(connect_host, sizeof(connect_host), "%.*s",
-                         (int)sizeof(connect_host) - 1, g_proxy);
-                strcpy(connect_port, "8080");
+        char connect_host[256];
+        char connect_port[16];
+        if (use_proxy) {
+            if (!s2m_route_resolve_proxy(g_proxy, g_proxy_discovered,
+                                         connect_host, (int)sizeof(connect_host),
+                                         connect_port, (int)sizeof(connect_port))) {
+                seterr(err, errcap, "proxy not configured");
+                return -1;
             }
         } else {
             snprintf(connect_host, sizeof(connect_host), "%.*s",
@@ -501,8 +599,8 @@ static int http_once(const char *method, const char *url,
             snprintf(connect_port, sizeof(connect_port), "%s", u.port);
         }
         addr.sin_port = htons((unsigned short)atoi(connect_port));
-        if (parse_ipv4(connect_host, (unsigned int *)&ip) == 0) {
-            addr.sin_addr.s_addr = (unsigned int)ip;
+        if (parse_ipv4(connect_host, &ip) == 0) {
+            addr.sin_addr.s_addr = ip;
         } else {
             he = gethostbyname(connect_host);
             if (he == NULL || he->h_addr_list == NULL || he->h_addr_list[0] == NULL) {
@@ -537,7 +635,9 @@ static int http_once(const char *method, const char *url,
             tv.tv_usec = 0;
             if (select(fd + 1, NULL, &wf, NULL, &tv) <= 0) {
                 close(fd);
-                seterr(err, errcap, "connect timeout");
+                if (use_proxy && strcasecmp(g_proxy, "auto") == 0)
+                    g_proxy_discovered[0] = 0;
+                seterr(err, errcap, use_proxy ? "proxy connect timeout" : "connect timeout");
                 return -1;
             }
             {
@@ -546,6 +646,8 @@ static int http_once(const char *method, const char *url,
                 getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &sl);
                 if (soerr != 0) {
                     close(fd);
+                    if (use_proxy && strcasecmp(g_proxy, "auto") == 0)
+                        g_proxy_discovered[0] = 0;
                     seterr(err, errcap, "connect failed (%d)", soerr);
                     return -1;
                 }
@@ -562,14 +664,24 @@ static int http_once(const char *method, const char *url,
     }
 
     cookie_header(u.host, u.path, cookie, (int)sizeof(cookie));
-    reqlen = snprintf(req, sizeof(req),
-                      "%s %s%s%s HTTP/1.1\r\nHost: %s\r\n"
-                      "User-Agent: S2M/%s\r\nAccept: */*\r\n"
-                      "Accept-Encoding: identity\r\nConnection: close\r\n",
-                      method,
-                      g_proxy[0] != 0 ? "http://" : "",
-                      g_proxy[0] != 0 ? u.host : "",
-                      u.path, u.host, S2M_VERSION);
+    if (use_proxy) {
+        s2m_route_caps_header(g_viewport, caps, (int)sizeof(caps));
+        reqlen = snprintf(req, sizeof(req),
+                          "%s %s://%s%s HTTP/1.1\r\nHost: %s\r\n"
+                          "User-Agent: S2M/%s\r\n"
+                          "X-S2M-Client: S2M/%s\r\n"
+                          "X-S2M-Caps: %s\r\n"
+                          "Accept: */*\r\n"
+                          "Accept-Encoding: identity\r\nConnection: close\r\n",
+                          method, u.scheme, u.host_hdr, u.path, u.host_hdr,
+                          S2M_VERSION, S2M_VERSION, caps);
+    } else {
+        reqlen = snprintf(req, sizeof(req),
+                          "%s %s HTTP/1.1\r\nHost: %s\r\n"
+                          "User-Agent: S2M/%s\r\nAccept: */*\r\n"
+                          "Accept-Encoding: identity\r\nConnection: close\r\n",
+                          method, u.path, u.host_hdr, S2M_VERSION);
+    }
     if (cookie[0] && reqlen > 0 && reqlen < (int)sizeof(req))
         reqlen += snprintf(req + reqlen, sizeof(req) - (size_t)reqlen,
                            "Cookie: %s\r\n", cookie);

@@ -18,7 +18,7 @@
 #define S2M_HULL_H (S2M_HULL_TABS_H + S2M_HULL_TOOLBAR_H)
 #define S2M_MENU_W 184
 #define S2M_MENU_ITEM_H 26
-#define S2M_MENU_ITEMS 10
+#define S2M_MENU_ITEMS 11
 
 #define S2M_MAX_RUNS 8192
 #define S2M_MAX_LINKS 1024
@@ -285,6 +285,7 @@ typedef struct S2M_HullState {
     int can_forward;
     int loading;
     int starred;
+    int proxy_mode;
     int url_focused;
     struct S2M_TextInput *url_edit;
     const char *tab_titles[4];
@@ -321,6 +322,10 @@ typedef struct S2M_HttpResponse {
     int status;
 } S2M_HttpResponse;
 
+void s2m_http_set_proxy(const char *proxy);
+void s2m_http_set_proxy_mode(int mode);
+void s2m_http_set_viewport(int width);
+int s2m_http_allows_url(const char *url);
 int s2m_http_get(const char *url, S2M_HttpResponse *r, char *err, int errcap);
 int s2m_http_post(const char *url, const char *body, S2M_HttpResponse *r,
                   char *err, int errcap);

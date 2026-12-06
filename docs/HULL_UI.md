@@ -24,6 +24,7 @@ navegador: no imita la interfaz de ningún producto existente.
 | Texto de URL | 130, 40, máx. w-240 |
 | Estrella | w-84, 42 |
 | Menú | w-40, 42 |
+| Escudo de proxy | w-108, 42 |
 | Página | 0, 68, w, h-68 |
 
 ### 4:3 (640x480 dentro de 720x480)
@@ -167,9 +168,10 @@ No hace falta un mouse USB para apuntar y clickear:
 
 ## Menú superior
 
-El botón de tres puntos abre un menú de 10 acciones: New tab, Reload,
-Bookmark this page, Home, Bookmarks, History, Settings, About, Close tab
-y Exit. Se dibuja debajo del toolbar, con el ítem seleccionado resaltado.
+El botón de tres puntos abre un menú de 11 acciones: New tab, Reload,
+Bookmark this page, Home, Bookmarks, History, Settings, Proxy mode,
+About, Close tab y Exit. Se dibuja debajo del toolbar, con el ítem
+seleccionado resaltado.
 
 - Mouse: clic en el ítem.
 - D-pad: arriba/abajo y Cruz.
@@ -214,7 +216,7 @@ El stick analógico derecho funciona como rueda del mouse:
 
 ## Index y opciones
 
-- El index nativo usa el logo, una pill de dirección y hasta tres
+- El index nativo usa el logo, una pill de dirección y hasta cuatro
   bookmarks; se navega con D-pad/Cruz, teclado o mouse.
 - Options se abre con **Select**, clic en el menú o **Ctrl+O**.
 - Pestañas: Settings, Bookmarks, History, About. L1/R1 o Tab cambian.

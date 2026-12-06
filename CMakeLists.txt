@@ -55,6 +55,7 @@ add_library(s2m_core STATIC
   src/css.c
   src/ui.c
   src/url.c
+  src/route.c
   src/http.c
 )
 target_include_directories(s2m_core PUBLIC include PRIVATE assets src)

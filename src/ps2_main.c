@@ -16,6 +16,7 @@
 #include "demo_pages.h"
 #include "demo_images.h"
 #include "ps2_net.h"
+#include "route.h"
 #include "settings.h"
 #include "textinput.h"
 #include "ui.h"
@@ -186,6 +187,13 @@ static void try_external_index(void)
     }
 }
 
+static int is_web_url(const char *s)
+{
+    return s != NULL &&
+           (strncasecmp(s, "http://", 7) == 0 ||
+            strncasecmp(s, "https://", 8) == 0);
+}
+
 static int ps2_image_loader(const char *src, const char *base,
                             unsigned char **data, int *len, void *user)
 {
@@ -200,11 +208,11 @@ static int ps2_image_loader(const char *src, const char *base,
     {
         char url[1024];
         url[0] = 0;
-        if (strncmp(src, "http://", 7) == 0)
+        if (is_web_url(src))
             snprintf(url, sizeof(url), "%s", src);
-        else if (base != NULL && strncmp(base, "http://", 7) == 0)
+        else if (is_web_url(base))
             s2m_url_join(base, src, url, (int)sizeof(url));
-        if (url[0] != 0) {
+        if (url[0] != 0 && s2m_ps2_net_allows_url(url, NULL, 0)) {
             unsigned char *buf = NULL;
             int n = 0;
             char err[128];
@@ -505,6 +513,57 @@ static void save_profile(void)
     }
 }
 
+static int ensure_net_ready(void)
+{
+    char err[160];
+    if (g_net_ready)
+        return 0;
+    if (s2m_ps2_net_init(err, (int)sizeof(err)) != 0) {
+        g_net_ready = 0;
+        snprintf(g_status, sizeof(g_status), "Network: %s", err);
+        g_dirty = 1;
+        return -1;
+    }
+    g_net_ready = 1;
+    s2m_ps2_net_info(g_net_info, (int)sizeof(g_net_info));
+    return 0;
+}
+
+static int check_remote_route(const char *url, int modal)
+{
+    char err[160];
+    if (strncasecmp(url, "https://", 8) == 0 &&
+        g_profile.settings.proxy_mode != S2M_PROXY_OFF &&
+        strcasecmp(g_profile.settings.proxy, "auto") == 0)
+        ensure_net_ready();
+    if (s2m_ps2_net_allows_url(url, err, (int)sizeof(err)))
+        return 1;
+    if (modal)
+        show_modal("Proxy required", err);
+    else
+        set_status(err);
+    return 0;
+}
+
+static void toggle_proxy_mode(int delta)
+{
+    char pstat[128];
+    int m = g_profile.settings.proxy_mode;
+    if (delta < 0)
+        m = (m + 2) % 3;
+    else
+        m = s2m_route_next_mode(m);
+    g_profile.settings.proxy_mode = m;
+    s2m_ps2_net_set_proxy_mode(m);
+    if (m != S2M_PROXY_OFF &&
+        strcasecmp(g_profile.settings.proxy, "auto") == 0 && g_net_ready)
+        s2m_ps2_net_discover_proxy(NULL, 0, 250);
+    save_profile();
+    s2m_ps2_net_proxy_status(pstat, (int)sizeof(pstat));
+    snprintf(g_status, sizeof(g_status), "Proxy: %s", pstat);
+    g_dirty = 1;
+}
+
 static int load_remote_ex(const char *url, const char *post_body,
                           int post_len, int record)
 {
@@ -516,16 +575,10 @@ static int load_remote_ex(const char *url, const char *post_body,
     snprintf(g_status, sizeof(g_status), "Loading %s", url);
     g_dirty = 1;
     present();
-    if (!g_net_ready) {
-        if (s2m_ps2_net_init(err, (int)sizeof(err)) != 0) {
-            g_net_ready = 0;
-            snprintf(g_status, sizeof(g_status), "Network: %s", err);
-            g_dirty = 1;
-            return -1;
-        }
-        g_net_ready = 1;
-        s2m_ps2_net_info(g_net_info, (int)sizeof(g_net_info));
-    }
+    if (ensure_net_ready() != 0)
+        return -1;
+    if (!check_remote_route(url, 0))
+        return -1;
     if (post_body != NULL)
         st = s2m_ps2_http_post(url, post_body, &data, &len, final,
                                (int)sizeof(final), err, (int)sizeof(err));
@@ -632,11 +685,9 @@ static int navigate_url(const char *input, int record)
         tab_save();
         return 0;
     }
-    if (strncasecmp(t, "https://", 8) == 0) {
-        set_status("HTTPS needs the S2M proxy (not yet)");
-        return -1;
-    }
-    if (strncasecmp(t, "http://", 7) == 0) {
+    if (is_web_url(t)) {
+        if (!check_remote_route(t, 0))
+            return -1;
         if (load_remote(t, record) != 0)
             return -1;
         tab_save();
@@ -1069,11 +1120,8 @@ static void submit_get_form(S2M_FormField *button, S2M_Node *form)
         set_status("Bad form URL");
         return;
     }
-    if (strncasecmp(resolved, "https://", 8) == 0) {
-        show_modal("HTTPS not available",
-                   "This form needs HTTPS. Enable the S2M proxy.");
+    if (!check_remote_route(resolved, 1))
         return;
-    }
     navigate_url(resolved, 1);
 }
 
@@ -1103,11 +1151,8 @@ static void submit_post_form(S2M_FormField *button, S2M_Node *form)
         set_status("Bad form URL");
         return;
     }
-    if (strncasecmp(resolved, "https://", 8) == 0) {
-        show_modal("HTTPS not available",
-                   "This form needs HTTPS. Enable the S2M proxy.");
+    if (!check_remote_route(resolved, 1))
         return;
-    }
     set_status("Sending form...");
     g_dirty = 1;
     load_remote_ex(resolved, body, used, 1);
@@ -1332,20 +1377,16 @@ static void open_link(void)
     if (href == NULL || *href == 0)
         return;
     if (g_src == SRC_REMOTE) {
-        if (strncmp(href, "http://", 7) == 0)
+        if (is_web_url(href))
             snprintf(abs, sizeof(abs), "%s", href);
         else if (s2m_url_join(g_url, href, abs, (int)sizeof(abs)) != 0) {
             set_status("Invalid link");
             return;
         }
-        if (strncmp(abs, "https://", 8) == 0) {
-            set_status("HTTPS needs the proxy (not yet)");
-            return;
-        }
         navigate_url(abs, 1);
         return;
     }
-    if (strncmp(href, "http://", 7) == 0) {
+    if (is_web_url(href)) {
         navigate_url(href, 1);
         return;
     }
@@ -1379,7 +1420,7 @@ static void options_open(int tab)
 
 static int options_count(void)
 {
-    if (g_opt_tab == S2M_OPT_SETTINGS) return 10;
+    if (g_opt_tab == S2M_OPT_SETTINGS) return 12;
     if (g_opt_tab == S2M_OPT_BOOKMARKS) return 1 + g_profile.nbookmarks;
     if (g_opt_tab == S2M_OPT_HISTORY) return 1 + g_profile.nhistory;
     return 0;
@@ -1411,10 +1452,15 @@ static void options_save_field(void)
         snprintf(g_profile.settings.home, sizeof(g_profile.settings.home),
                  "%s", g_home_edit.text);
     } else if (g_opt_field == 2) {
+        char pstat[128];
         snprintf(g_profile.settings.proxy, sizeof(g_profile.settings.proxy),
                  "%.*s", (int)sizeof(g_profile.settings.proxy) - 1,
                  g_proxy_edit.text);
         s2m_ps2_net_set_proxy(g_profile.settings.proxy);
+        if (g_net_ready && strcasecmp(g_profile.settings.proxy, "auto") == 0)
+            s2m_ps2_net_discover_proxy(NULL, 0, 250);
+        s2m_ps2_net_proxy_status(pstat, (int)sizeof(pstat));
+        snprintf(g_status, sizeof(g_status), "Proxy: %s", pstat);
     }
     g_home_edit.focused = 0;
     g_proxy_edit.focused = 0;
@@ -1451,6 +1497,7 @@ static void options_activate(void)
             g_off_x = (GS_W - g_content_w) / 2;
             if (g_vmouse_x >= g_content_w)
                 g_vmouse_x = g_content_w - 1;
+            s2m_ps2_net_set_viewport(g_content_w);
             s2m_layout(&g_doc, &g_layout, g_content_w);
             clamp_scroll();
             g_view = view;
@@ -1474,20 +1521,41 @@ static void options_activate(void)
             vk_open(&g_home_edit);
             break;
         case 7:
+            toggle_proxy_mode(1);
+            break;
+        case 8:
             g_opt_field = 2;
             s2m_text_set(&g_proxy_edit, g_profile.settings.proxy);
             g_proxy_edit.focused = 1;
             vk_open(&g_proxy_edit);
             break;
-        case 8:
+        case 9: {
+            char found[128];
+            if (ensure_net_ready() != 0)
+                break;
+            if (s2m_ps2_net_discover_proxy(found, (int)sizeof(found), 600) == 0) {
+                snprintf(g_profile.settings.proxy,
+                         sizeof(g_profile.settings.proxy), "%s", found);
+                s2m_ps2_net_set_proxy(found);
+                s2m_text_set(&g_proxy_edit, found);
+                save_profile();
+                snprintf(g_status, sizeof(g_status), "Found LAN proxy: %s",
+                         found);
+            } else {
+                set_status("No S2M proxy found on LAN (port 8080/8081)");
+            }
+            break;
+        }
+        case 10:
             s2m_profile_history_clear(&g_profile);
             save_profile();
             set_status("History cleared");
             break;
-        case 9:
+        case 11:
             s2m_profile_reset(&g_profile);
             s2m_ps2_net_clear_cookies();
             s2m_ps2_net_set_proxy(g_profile.settings.proxy);
+            s2m_ps2_net_set_proxy_mode(g_profile.settings.proxy_mode);
             save_profile();
             set_status("Settings and cookies reset");
             break;
@@ -1655,8 +1723,12 @@ static void handle_key(S2M_InputEvent *e)
         else if (e->key == S2M_KEY_DELETE)
             options_delete_bookmark();
         else if (e->key == S2M_KEY_LEFT || e->key == S2M_KEY_RIGHT) {
-            if (g_opt_tab == S2M_OPT_SETTINGS && g_opt_row <= 4)
-                options_activate();
+            if (g_opt_tab == S2M_OPT_SETTINGS) {
+                if (g_opt_row <= 5)
+                    options_activate();
+                else if (g_opt_row == 7)
+                    toggle_proxy_mode(e->key == S2M_KEY_LEFT ? -1 : 1);
+            }
         }
         return;
     }
@@ -1669,6 +1741,7 @@ static void handle_key(S2M_InputEvent *e)
         if (ch == 'r' || ch == 'R') { reload_current(); return; }
         if (ch == 'd' || ch == 'D') { toggle_bookmark(); return; }
         if (ch == 'o' || ch == 'O') { options_open(S2M_OPT_SETTINGS); return; }
+        if (ch == 'p' || ch == 'P') { toggle_proxy_mode(1); return; }
         if (ch == 'h' || ch == 'H') { navigate_url(g_profile.settings.home, 1); return; }
         if (ch == 't' || ch == 'T') { tab_new(); return; }
         if (ch == 'w' || ch == 'W') { tab_close(); return; }
@@ -1741,9 +1814,16 @@ static void handle_key(S2M_InputEvent *e)
     }
 }
 
+static int start_bookmark_count(void)
+{
+    return g_profile.nbookmarks > S2M_START_BOOKMARKS
+               ? S2M_START_BOOKMARKS
+               : g_profile.nbookmarks;
+}
+
 static void start_activate(void)
 {
-    int n = g_profile.nbookmarks;
+    int n = start_bookmark_count();
     if (g_start_sel == 0) {
         focus_url(0, "");
     } else if (g_start_sel >= 1 && g_start_sel <= n) {
@@ -1773,9 +1853,10 @@ static void menu_action(int idx)
     case 4: options_open(S2M_OPT_BOOKMARKS); break;
     case 5: options_open(S2M_OPT_HISTORY); break;
     case 6: options_open(S2M_OPT_SETTINGS); break;
-    case 7: options_open(S2M_OPT_ABOUT); break;
-    case 8: tab_close(); break;
-    case 9: g_quit = 1; break;
+    case 7: toggle_proxy_mode(1); break;
+    case 8: options_open(S2M_OPT_ABOUT); break;
+    case 9: tab_close(); break;
+    case 10: g_quit = 1; break;
     default: break;
     }
     g_dirty = 1;
@@ -1821,6 +1902,7 @@ static int hull_click(int x, int y)
         if (x >= 10 && x <= 34) { go_back(); return 1; }
         if (x >= 36 && x <= 60) { go_forward(); return 1; }
         if (x >= 62 && x <= 88) { reload_current(); return 1; }
+        if (x >= g_content_w - 112 && x < g_content_w - 88) { toggle_proxy_mode(1); return 1; }
         if (x >= g_content_w - 88 && x <= g_content_w - 60) { toggle_bookmark(); return 1; }
         if (x >= g_content_w - 52 && x <= g_content_w - 8) {
             g_menu_open = !g_menu_open;
@@ -2043,7 +2125,7 @@ static void wheel_scroll(int dir)
                 g_opt_tab == S2M_OPT_HISTORY)) {
         options_move(dir);
     } else if (g_view == VIEW_START) {
-        int n = g_profile.nbookmarks;
+        int n = start_bookmark_count();
         g_start_sel += dir;
         if (g_start_sel < 0) g_start_sel = 0;
         if (g_start_sel > n + 1) g_start_sel = n + 1;
@@ -2205,12 +2287,16 @@ static void handle_pad(unsigned short pressed)
         if (pressed & PAD_UP) options_move(-1);
         if (pressed & PAD_DOWN) options_move(1);
         if (pressed & PAD_LEFT) {
-            if (g_opt_tab == S2M_OPT_SETTINGS && g_opt_row <= 4)
-                options_activate();
+            if (g_opt_tab == S2M_OPT_SETTINGS) {
+                if (g_opt_row <= 5) options_activate();
+                else if (g_opt_row == 7) toggle_proxy_mode(-1);
+            }
         }
         if (pressed & PAD_RIGHT) {
-            if (g_opt_tab == S2M_OPT_SETTINGS && g_opt_row <= 4)
-                options_activate();
+            if (g_opt_tab == S2M_OPT_SETTINGS) {
+                if (g_opt_row <= 5) options_activate();
+                else if (g_opt_row == 7) toggle_proxy_mode(1);
+            }
         }
         if (pressed & PAD_CROSS) options_activate();
         if (pressed & PAD_SQUARE) options_delete_bookmark();
@@ -2218,7 +2304,7 @@ static void handle_pad(unsigned short pressed)
         return;
     }
     if (g_view == VIEW_START) {
-        int n = g_profile.nbookmarks;
+        int n = start_bookmark_count();
         if (pressed & PAD_UP) { if (g_start_sel > 0) g_start_sel--; g_dirty = 1; }
         if (pressed & PAD_DOWN) { if (g_start_sel < n + 1) g_start_sel++; g_dirty = 1; }
         if (pressed & PAD_CROSS) start_activate();
@@ -2330,6 +2416,7 @@ static void compose(void)
         st.can_back = g_nav_pos > 0;
         st.can_forward = g_nav_pos + 1 < g_nav_n;
         st.starred = 0;
+        st.proxy_mode = g_profile.settings.proxy_mode;
         st.menu_open = g_menu_open;
         st.menu_sel = g_menu_sel;
         fill_hull_tabs(&st);
@@ -2346,6 +2433,7 @@ static void compose(void)
         st.url = "s2m://options";
         st.can_back = g_nav_pos > 0;
         st.can_forward = g_nav_pos + 1 < g_nav_n;
+        st.proxy_mode = g_profile.settings.proxy_mode;
         st.menu_open = g_menu_open;
         st.menu_sel = g_menu_sel;
         fill_hull_tabs(&st);
@@ -2373,6 +2461,7 @@ static void compose(void)
         st.can_back = g_nav_pos > 0;
         st.can_forward = g_nav_pos + 1 < g_nav_n;
         st.starred = s2m_profile_bookmark_find(&g_profile, g_url) >= 0;
+        st.proxy_mode = g_profile.settings.proxy_mode;
         st.menu_open = g_menu_open;
         st.menu_sel = g_menu_sel;
         fill_hull_tabs(&st);
@@ -2591,6 +2680,8 @@ int main(int argc, char **argv)
     s2m_text_init(&g_url_edit, "");
     s2m_text_init(&g_form_edit, "");
     s2m_ps2_net_set_proxy(g_profile.settings.proxy);
+    s2m_ps2_net_set_proxy_mode(g_profile.settings.proxy_mode);
+    s2m_ps2_net_set_viewport(g_content_w);
     loading_step(12, "Loading settings", "Reading search path and bookmarks");
     s2m_input_init();
     loading_step(24, "Starting USB input", "Keyboard and mouse are optional");

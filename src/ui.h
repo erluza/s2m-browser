@@ -5,6 +5,8 @@
 #include "settings.h"
 #include "textinput.h"
 
+#define S2M_START_BOOKMARKS 4
+
 enum {
     S2M_HIT_NONE = 0,
     S2M_HIT_START_SEARCH,
@@ -29,6 +31,8 @@ typedef struct S2M_UiHits {
     S2M_UiHit hits[96];
     int n;
 } S2M_UiHits;
+
+#define S2M_START_BOOKMARKS 4
 
 enum {
     S2M_OPT_SETTINGS = 0,

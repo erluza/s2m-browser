@@ -1,4 +1,5 @@
 #include "s2m.h"
+#include "route.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -20,55 +21,46 @@
 #define S2M_MAX_HTTP (2 * 1024 * 1024)
 #define S2M_MAX_HEADER 65536
 
-typedef struct {
-    char host[256];
-    char port[8];
-    char path[1024];
-} Url;
+static char g_http_proxy[256];
+static int g_http_proxy_set;
+static int g_http_proxy_mode = S2M_PROXY_HTTPS;
+static int g_http_viewport = 640;
 
-static int parse_url(const char *url, Url *u, char *err, int errcap)
+static const char *effective_proxy(void)
 {
-    const char *p;
-    const char *slash;
-    int n;
-    memset(u, 0, sizeof(*u));
-    if (url == NULL || url[0] == 0) {
-        snprintf(err, (size_t)errcap, "empty URL");
-        return -1;
-    }
-    if (strncasecmp(url, "https://", 8) == 0) {
-        snprintf(err, (size_t)errcap,
-                 "HTTPS is not supported on-device; use the S2M proxy");
-        return -1;
-    }
-    if (strncasecmp(url, "http://", 7) != 0) {
-        snprintf(err, (size_t)errcap, "only http:// URLs are supported");
-        return -1;
-    }
-    p = url + 7;
-    slash = strchr(p, '/');
-    n = slash != NULL ? (int)(slash - p) : (int)strlen(p);
-    if (n <= 0 || n >= (int)sizeof(u->host)) {
-        snprintf(err, (size_t)errcap, "bad host");
-        return -1;
-    }
-    memcpy(u->host, p, (size_t)n);
-    u->host[n] = 0;
+    if (g_http_proxy_set)
+        return g_http_proxy;
     {
-        char *colon = strrchr(u->host, ':');
-        if (colon != NULL) {
-            *colon = 0;
-            snprintf(u->port, sizeof(u->port), "%s", colon + 1);
-        } else {
-            strcpy(u->port, "80");
-        }
+        const char *env = getenv("S2M_PROXY");
+        return env != NULL ? env : "";
     }
-    if (slash != NULL) {
-        snprintf(u->path, sizeof(u->path), "%s", slash);
-    } else {
-        strcpy(u->path, "/");
-    }
-    return 0;
+}
+
+void s2m_http_set_proxy(const char *proxy)
+{
+    g_http_proxy_set = 1;
+    snprintf(g_http_proxy, sizeof(g_http_proxy), "%s",
+             proxy != NULL ? proxy : "");
+}
+
+void s2m_http_set_proxy_mode(int mode)
+{
+    if (mode < S2M_PROXY_OFF || mode > S2M_PROXY_ALL)
+        mode = S2M_PROXY_HTTPS;
+    g_http_proxy_mode = mode;
+}
+
+void s2m_http_set_viewport(int width)
+{
+    if (width >= 160 && width <= 1280)
+        g_http_viewport = width;
+}
+
+int s2m_http_allows_url(const char *url)
+{
+    int use_proxy = 0;
+    return s2m_route_decide(url, g_http_proxy_mode, effective_proxy(),
+                            NULL, &use_proxy, NULL, 0) == 0;
 }
 
 static void ms_timeout(struct timeval *tv, int ms)
@@ -255,9 +247,13 @@ static int http_once(const char *method, const char *url,
                      S2M_HttpResponse *r, char *next_url,
                      int next_cap, char *err, int errcap)
 {
-    Url u;
+    S2M_RouteUrl u;
+    int use_proxy = 0;
+    char proxy_host[256];
+    char proxy_port[16];
+    char caps[128];
     int fd;
-    char req[2048];
+    char req[4096];
     int reqlen;
     char *buf = NULL;
     int cap = 16384, len = 0;
@@ -268,23 +264,49 @@ static int http_once(const char *method, const char *url,
     char value[1024];
     char *body = NULL;
     int body_len = 0;
+    const char *cfg_proxy = effective_proxy();
 
-    if (parse_url(url, &u, err, errcap) != 0)
+    if (s2m_route_parse_url(url, &u, err, errcap) != 0)
         return -1;
-    fd = connect_host(u.host, u.port, 8000, err, errcap);
+    if (s2m_route_decide(url, g_http_proxy_mode, cfg_proxy, NULL,
+                         &use_proxy, err, errcap) != 0)
+        return -1;
+    if (use_proxy) {
+        if (!s2m_route_resolve_proxy(cfg_proxy, NULL, proxy_host,
+                                     (int)sizeof(proxy_host), proxy_port,
+                                     (int)sizeof(proxy_port))) {
+            snprintf(err, (size_t)errcap, "proxy not configured");
+            return -1;
+        }
+        fd = connect_host(proxy_host, proxy_port, 8000, err, errcap);
+    } else {
+        fd = connect_host(u.host, u.port, 8000, err, errcap);
+    }
     if (fd < 0)
         return -1;
-    reqlen = snprintf(req, sizeof(req),
-                      "%s %s HTTP/1.1\r\n"
-                      "Host: %s%s%s\r\n"
-                      "User-Agent: S2M/%s\r\n"
-                      "Accept: text/html,text/plain;q=0.9,*/*;q=0.1\r\n"
-                      "Accept-Encoding: identity\r\n"
-                      "Connection: close\r\n",
-                      method, u.path, u.host,
-                      strcmp(u.port, "80") == 0 ? "" : ":",
-                      strcmp(u.port, "80") == 0 ? "" : u.port,
-                      S2M_VERSION);
+    if (use_proxy) {
+        s2m_route_caps_header(g_http_viewport, caps, (int)sizeof(caps));
+        reqlen = snprintf(req, sizeof(req),
+                          "%s %s://%s%s HTTP/1.1\r\n"
+                          "Host: %s\r\n"
+                          "User-Agent: S2M/%s\r\n"
+                          "X-S2M-Client: S2M/%s\r\n"
+                          "X-S2M-Caps: %s\r\n"
+                          "Accept: text/html,text/plain;q=0.9,*/*;q=0.1\r\n"
+                          "Accept-Encoding: identity\r\n"
+                          "Connection: close\r\n",
+                          method, u.scheme, u.host_hdr, u.path, u.host_hdr,
+                          S2M_VERSION, S2M_VERSION, caps);
+    } else {
+        reqlen = snprintf(req, sizeof(req),
+                          "%s %s HTTP/1.1\r\n"
+                          "Host: %s\r\n"
+                          "User-Agent: S2M/%s\r\n"
+                          "Accept: text/html,text/plain;q=0.9,*/*;q=0.1\r\n"
+                          "Accept-Encoding: identity\r\n"
+                          "Connection: close\r\n",
+                          method, u.path, u.host_hdr, S2M_VERSION);
+    }
     if (req_body_len >= 0 && reqlen > 0 && reqlen < (int)sizeof(req)) {
         reqlen += snprintf(req + reqlen, sizeof(req) - (size_t)reqlen,
                            "Content-Type: application/x-www-form-urlencoded\r\n"

@@ -1,11 +1,11 @@
-# S2M JS proxy
+# S2M Smart Proxy
 
-Proxy HTTP forward que ejecuta JavaScript en Chromium headless y entrega
-el DOM a la PS2.
+Proxy HTTP/HTTPS preconfigurado para PlayStation 2 (Linux y Windows).
+Termina TLS en la PC, adapta HTML/CSS/imágenes a los límites de S2M y
+anuncia su IP en LAN por UDP (`8081`).
 
-```sh
-python3 s2m_proxy.py --port 8080
-python3 s2m_proxy.py --selftest
-```
+- Linux: `./start_proxy_linux.sh`
+- Windows: doble clic en `start_proxy_windows.bat`
+- Test: `python3 s2m_proxy.py --selftest`
 
 Documentación completa: `../docs/PROXY.md`.

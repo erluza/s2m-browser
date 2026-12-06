@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "icons.h"
+#include "route.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -163,33 +164,40 @@ void s2m_ui_start_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
     Theme t = theme_for(dark);
     int page_y = S2M_HULL_H;
     int sy = page_y + 10;
+    int by = h - 28;
+    int compact = (sy + 222 + S2M_START_BOOKMARKS * 34 > by - 4);
+    int logo_sz = compact ? 72 : 96;
+    int off_y = compact ? 24 : 0;
+    int row_step = compact ? 33 : 34;
     int bx, i, n;
     s2m_ui_hits_clear(hits);
     fill(fb, w, h, 0, page_y, w, h - page_y, t.bg);
     if (logo != NULL && logo->pixels != NULL)
-        s2m_blit_image(fb, w, h, (w - 96) / 2, sy, 96, 96, logo->pixels,
-                       logo->sw, logo->sh);
+        s2m_blit_image(fb, w, h, (w - logo_sz) / 2, sy, logo_sz, logo_sz,
+                       logo->pixels, logo->sw, logo->sh);
     else {
-        round_rect(fb, w, h, (w - 96) / 2, sy, 96, 96, 20, t.blue);
-        center_text(fb, w, h, sy + 32, "S2M", 0xFFFFFFFF, 1, 3);
+        round_rect(fb, w, h, (w - logo_sz) / 2, sy, logo_sz, logo_sz,
+                   compact ? 16 : 20, t.blue);
+        center_text(fb, w, h, sy + (compact ? 22 : 32), "S2M",
+                    0xFFFFFFFF, 1, compact ? 2 : 3);
     }
-    center_text(fb, w, h, sy + 100, "S2M Browser", t.text, 1, 2);
-    center_text(fb, w, h, sy + 128, "A text-first web browser for PlayStation 2",
+    center_text(fb, w, h, sy + 100 - off_y, "S2M Browser", t.text, 1, 2);
+    center_text(fb, w, h, sy + 128 - off_y, "A text-first web browser for PlayStation 2",
                 t.dim, 0, 1);
     bx = (w - 440) / 2;
-    round_rect(fb, w, h, bx, sy + 152, 440, 36, 18,
+    round_rect(fb, w, h, bx, sy + 152 - off_y, 440, 36, 18,
                selected == 0 ? t.blue : t.border);
-    round_rect(fb, w, h, bx + 1, sy + 153, 438, 34, 17, t.panel);
-    s2m_draw_icon(fb, w, h, bx + 12, sy + 162, S2M_ICON_SEARCH, t.dim);
-    s2m_ui_text(fb, w, h, bx + 38, sy + 162,
+    round_rect(fb, w, h, bx + 1, sy + 153 - off_y, 438, 34, 17, t.panel);
+    s2m_draw_icon(fb, w, h, bx + 12, sy + 162 - off_y, S2M_ICON_SEARCH, t.dim);
+    s2m_ui_text(fb, w, h, bx + 38, sy + 162 - off_y,
                 "Enter an address", t.dim, 0, 390);
-    hit_add(hits, S2M_HIT_START_SEARCH, 0, bx, sy + 152, 440, 36);
+    hit_add(hits, S2M_HIT_START_SEARCH, 0, bx, sy + 152 - off_y, 440, 36);
 
-    s2m_ui_text(fb, w, h, 60, sy + 200, "Bookmarks", t.text, 1, 220);
+    s2m_ui_text(fb, w, h, 60, sy + 200 - off_y, "Bookmarks", t.text, 1, 220);
     n = p->nbookmarks;
-    if (n > 3) n = 3;
+    if (n > S2M_START_BOOKMARKS) n = S2M_START_BOOKMARKS;
     for (i = 0; i < n; ++i) {
-        int y = sy + 222 + i * 34;
+        int y = sy + 222 - off_y + i * row_step;
         const S2M_Bookmark *b = &p->bookmarks[i];
         int sel = selected == i + 1;
         round_rect(fb, w, h, 56, y, w - 112, 30, 7, sel ? t.hi : t.panel);
@@ -204,10 +212,9 @@ void s2m_ui_start_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
         hit_add(hits, S2M_HIT_START_BOOKMARK, i, 56, y, w - 112, 30);
     }
     if (n == 0)
-        s2m_ui_text(fb, w, h, 60, sy + 228,
+        s2m_ui_text(fb, w, h, 60, sy + 228 - off_y,
                     "No bookmarks yet. Press Ctrl+D or the star.", t.dim, 0, 500);
     {
-        int by = h - 28;
         round_rect(fb, w, h, 14, by, 120, 22, 6, t.panel);
         s2m_draw_icon(fb, w, h, 22, by + 3, S2M_ICON_GEAR, t.dim);
         s2m_ui_text(fb, w, h, 44, by + 3, "Options", t.text, 0, 100);
@@ -262,16 +269,19 @@ void s2m_ui_options_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
     if (tab == S2M_OPT_SETTINGS) {
         static const char *labels[] = {
             "Load images", "Dark page", "Show scrollbar", "Aspect",
-            "Network on boot", "Start page", "Home URL", "Proxy",
-            "Clear history", "Reset settings"
+            "Network on boot", "Start page", "Home URL", "Proxy mode",
+            "Proxy", "Find LAN proxy", "Clear history", "Reset settings"
         };
-        int y0 = page_y + 70;
-        for (i = 0; i < 10; ++i) {
-            int y = y0 + i * 31;
+        int compact = (h < 465);
+        int y0 = page_y + (compact ? 62 : 66);
+        int step = compact ? 24 : 26;
+        int rh = compact ? 22 : 24;
+        for (i = 0; i < 12; ++i) {
+            int y = y0 + i * step;
             int sel = (row == i);
             if (sel)
-                round_rect(fb, w, h, 8, y - 3, w - 16, 29, 5, t.hi);
-            s2m_ui_text(fb, w, h, 20, y, labels[i], t.text, 0, 220);
+                round_rect(fb, w, h, 8, y - 3, w - 16, rh, 5, t.hi);
+            s2m_ui_text(fb, w, h, 20, y - 1, labels[i], t.text, 0, 200);
             if (i == 0) draw_toggle(fb, w, h, w - 76, y - 2,
                                     p->settings.images, &t);
             else if (i == 1) draw_toggle(fb, w, h, w - 76, y - 2,
@@ -279,30 +289,35 @@ void s2m_ui_options_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
             else if (i == 2) draw_toggle(fb, w, h, w - 76, y - 2,
                                          p->settings.scrollbar, &t);
             else if (i == 3)
-                s2m_ui_text(fb, w, h, w - 110, y,
+                s2m_ui_text(fb, w, h, w - 110, y - 1,
                             p->settings.aspect ? "16:9" : "4:3", t.dim, 0, 100);
             else if (i == 4) draw_toggle(fb, w, h, w - 76, y - 2,
                                          p->settings.network_on_boot, &t);
             else if (i == 5)
-                s2m_ui_text(fb, w, h, w - 150, y,
+                s2m_ui_text(fb, w, h, w - 150, y - 1,
                             start_mode_name(p->settings.start_mode), t.dim, 0, 140);
-            else if (i == 6 || i == 7) {
+            else if (i == 6 || i == 8) {
                 S2M_TextInput *f = i == 6 ? home : proxy;
-                int fx = 220, fw = w - 300;
+                int fx = 220, fw = w - 240;
                 int active = (field_kind == (i == 6 ? 1 : 2));
-                round_rect(fb, w, h, fx, y - 3, fw, 24, 5,
+                round_rect(fb, w, h, fx, y - 3, fw, rh - 1, 5,
                            active ? t.blue : t.border);
-                round_rect(fb, w, h, fx + 1, y - 2, fw - 2, 22, 4, t.panel);
+                round_rect(fb, w, h, fx + 1, y - 2, fw - 2, rh - 3, 4, t.panel);
                 if (f != NULL)
                     s2m_text_draw(fb, w, h, f, fx + 6, y - 1, fw - 12,
                                   t.text, t.blue, t.text,
-                                  i == 6 ? "http://..." : "host:port");
-            } else if (i == 8 || i == 9) {
-                round_rect(fb, w, h, w - 150, y - 3, 134, 24, 6, t.panel);
-                s2m_ui_text(fb, w, h, w - 142, y,
-                            i == 8 ? "Clear now" : "Reset", t.text, 0, 120);
+                                  i == 6 ? "http://..." : "auto or ip:8080");
+            } else if (i == 7) {
+                s2m_ui_text(fb, w, h, w - 200, y - 1,
+                            s2m_route_mode_label(p->settings.proxy_mode),
+                            t.blue, 0, 184);
+            } else if (i == 9 || i == 10 || i == 11) {
+                const char *btxt = i == 9 ? "Scan LAN"
+                                 : i == 10 ? "Clear now" : "Reset";
+                round_rect(fb, w, h, w - 150, y - 3, 134, rh - 1, 6, t.panel);
+                s2m_ui_text(fb, w, h, w - 142, y - 1, btxt, t.text, 0, 120);
             }
-            hit_add(hits, S2M_HIT_OPT_ROW, i, 8, y - 3, w - 16, 29);
+            hit_add(hits, S2M_HIT_OPT_ROW, i, 8, y - 3, w - 16, rh);
         }
         (void)scroll;
     } else if (tab == S2M_OPT_BOOKMARKS) {
@@ -347,7 +362,7 @@ void s2m_ui_options_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
                         t.dim, 0, 400);
     } else {
         int y = page_y + 76;
-        char line[256];
+        char line[384];
         s2m_ui_text(fb, w, h, 20, y, "S2M Browser " S2M_VERSION, t.text, 1, 400);
         y += 22;
         s2m_ui_text(fb, w, h, 20, y, "Clean-room engine, MIT license.", t.dim, 0, 500);
@@ -364,6 +379,11 @@ void s2m_ui_options_draw(uint32_t *fb, int w, int h, const S2M_Profile *p,
         y += 20;
         snprintf(line, sizeof(line), "Bookmarks: %d    History: %d",
                  p->nbookmarks, p->nhistory);
+        s2m_ui_text(fb, w, h, 20, y, line, t.dim, 0, w - 40);
+        y += 20;
+        snprintf(line, sizeof(line), "Proxy: %s (%s)",
+                 s2m_route_mode_label(p->settings.proxy_mode),
+                 p->settings.proxy[0] ? p->settings.proxy : "none");
         s2m_ui_text(fb, w, h, 20, y, line, t.dim, 0, w - 40);
         (void)row;
         (void)scroll;

@@ -16,8 +16,9 @@ typedef struct S2M_Settings {
     int network_on_boot; /* bring up DHCP during the loading screen */
     int aspect;          /* 0 = 4:3, 1 = 16:9 */
     int start_mode;      /* 0 start page, 1 last URL, 2 home */
+    int proxy_mode;      /* 0 off, 1 https via proxy, 2 all via proxy */
     char home[512];
-    char proxy[256];     /* host:port; empty = direct */
+    char proxy[256];     /* "auto" or host[:port]; empty = none */
     char last_url[512];
 } S2M_Settings;
 

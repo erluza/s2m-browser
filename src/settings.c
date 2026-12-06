@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "route.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,30 +27,28 @@ void s2m_settings_defaults(S2M_Settings *s)
     s->network_on_boot = 1;
     s->aspect = 1;
     s->start_mode = 0;
+    s->proxy_mode = S2M_PROXY_HTTPS;
     snprintf(s->home, sizeof(s->home), "http://info.cern.ch/");
+    snprintf(s->proxy, sizeof(s->proxy), "auto");
 }
+
+static const S2M_Bookmark kDefaultBookmarks[] = {
+    {"CERN - The first website", "http://info.cern.ch/"},
+    {"Example Domain", "http://example.com/"},
+    {"S2M index", "s2m://index"},
+    {"The Old Net Lite", "http://theoldnet.com/lite"},
+};
 
 void s2m_profile_init(S2M_Profile *p)
 {
+    size_t i;
     memset(p, 0, sizeof(*p));
     s2m_settings_defaults(&p->settings);
     snprintf(p->storage, sizeof(p->storage), "memory");
     p->nbookmarks = 0;
-    snprintf(p->bookmarks[p->nbookmarks].title,
-             sizeof(p->bookmarks[0].title), "CERN - The first website");
-    snprintf(p->bookmarks[p->nbookmarks].url,
-             sizeof(p->bookmarks[0].url), "http://info.cern.ch/");
-    p->nbookmarks++;
-    snprintf(p->bookmarks[p->nbookmarks].title,
-             sizeof(p->bookmarks[0].title), "Example Domain");
-    snprintf(p->bookmarks[p->nbookmarks].url,
-             sizeof(p->bookmarks[0].url), "http://example.com/");
-    p->nbookmarks++;
-    snprintf(p->bookmarks[p->nbookmarks].title,
-             sizeof(p->bookmarks[0].title), "S2M index");
-    snprintf(p->bookmarks[p->nbookmarks].url,
-             sizeof(p->bookmarks[0].url), "s2m://index");
-    p->nbookmarks++;
+    for (i = 0; i < sizeof(kDefaultBookmarks) / sizeof(kDefaultBookmarks[0]); ++i)
+        s2m_profile_bookmark_add(p, kDefaultBookmarks[i].title,
+                                 kDefaultBookmarks[i].url);
 }
 
 #ifdef S2M_HOST
@@ -122,6 +121,8 @@ static void parse_settings(S2M_Settings *s, const char *buf)
                     snprintf(s->home, sizeof(s->home), "%s", val);
                 else if (strcmp(key, "proxy") == 0)
                     snprintf(s->proxy, sizeof(s->proxy), "%s", val);
+                else if (strcmp(key, "proxy_mode") == 0)
+                    s->proxy_mode = atoi(val);
                 else if (strcmp(key, "last_url") == 0)
                     snprintf(s->last_url, sizeof(s->last_url), "%s", val);
             }
@@ -132,6 +133,8 @@ static void parse_settings(S2M_Settings *s, const char *buf)
     }
     if (s->start_mode < 0 || s->start_mode > 2)
         s->start_mode = 0;
+    if (s->proxy_mode < S2M_PROXY_OFF || s->proxy_mode > S2M_PROXY_ALL)
+        s->proxy_mode = S2M_PROXY_HTTPS;
 }
 
 static void clean_field(char *s, int cap)
@@ -243,6 +246,7 @@ static int write_settings(const char *base, const S2M_Profile *p)
     fprintf(f, "start_mode=%d\n", p->settings.start_mode);
     fprintf(f, "home=%s\n", p->settings.home);
     fprintf(f, "proxy=%s\n", p->settings.proxy);
+    fprintf(f, "proxy_mode=%d\n", p->settings.proxy_mode);
     fprintf(f, "last_url=%s\n", p->settings.last_url);
     fclose(f);
     return 0;

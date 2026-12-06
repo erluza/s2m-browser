@@ -364,10 +364,17 @@ void s2m_hull_draw(uint32_t *fb, int w, int h, const S2M_HullState *st)
                       : S2M_ICON_SEARCH,
                   C_DIM);
     if (st->url_focused && st->url_edit != NULL)
-        s2m_text_draw(fb, w, h, st->url_edit, 130, toolbar_y + 12, w - 240,
+        s2m_text_draw(fb, w, h, st->url_edit, 130, toolbar_y + 12, w - 246,
                       C_TEXT, C_BLUE, C_TEXT, "Enter an address");
     else
-        s2m_ui_text(fb, w, h, 130, toolbar_y + 12, url, C_TEXT, 0, w - 240);
+        s2m_ui_text(fb, w, h, 130, toolbar_y + 12, url, C_TEXT, 0, w - 246);
+    {
+        uint32_t shield_col = st->proxy_mode == 2 ? 0xFF34A853u
+                            : st->proxy_mode == 1 ? C_BLUE
+                                                  : C_DISABLED;
+        s2m_draw_icon(fb, w, h, w - 108, icon_y + 2, S2M_ICON_SHIELD,
+                      shield_col);
+    }
     s2m_draw_icon(fb, w, h, w - 84, icon_y + 2,
                   st->starred ? S2M_ICON_STAR : S2M_ICON_STAR_OUTLINE,
                   st->starred ? C_STAR : C_DIM);
@@ -377,8 +384,8 @@ void s2m_hull_draw(uint32_t *fb, int w, int h, const S2M_HullState *st)
     if (st->menu_open) {
         static const char *items[S2M_MENU_ITEMS] = {
             "New tab", "Reload", "Bookmark this page", "Home",
-            "Bookmarks", "History", "Settings", "About",
-            "Close tab", "Exit"
+            "Bookmarks", "History", "Settings", "Proxy mode",
+            "About", "Close tab", "Exit"
         };
         int mx = w - S2M_MENU_W - 8;
         int my = S2M_HULL_H + 4;
@@ -389,7 +396,7 @@ void s2m_hull_draw(uint32_t *fb, int w, int h, const S2M_HullState *st)
                    C_TOOLBAR);
         for (i = 0; i < S2M_MENU_ITEMS; ++i) {
             int iy = my + 4 + i * S2M_MENU_ITEM_H;
-            if (i == 3 || i == 8)
+            if (i == 3 || i == 9)
                 fill_rect(fb, w, h, mx + 10, iy + 2, S2M_MENU_W - 20, 1,
                           C_BORDER);
             if (i == st->menu_sel)
