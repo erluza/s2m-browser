@@ -41,6 +41,7 @@ from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import base64
+import json
 
 try:
     import io
@@ -681,12 +682,14 @@ def _unb64(text):
     return base64.urlsafe_b64decode(text + pad).decode("utf-8", "replace")
 
 
-def build_actions_html(actions, fields, base, url):
+def build_actions_html(actions, fields, base, url, history=None):
     """Turn JS-only controls into plain links/forms the PS2 can activate."""
     if not actions:
         return ""
     import html as _h
     enc = _b64(url)
+    hist = list(history or [])
+    enc_hist = _b64(json.dumps(hist, separators=(",", ":"))) if hist else ""
     seen = set()
     picked = []
     for a in actions:
@@ -708,6 +711,9 @@ def build_actions_html(actions, fields, base, url):
             out.append('<input type="hidden" name="i" value="%d">' % a["i"])
             out.append('<input type="hidden" name="t" value="%s">'
                        % _h.escape(a["t"], quote=True))
+            if enc_hist:
+                out.append('<input type="hidden" name="p" value="%s">'
+                           % enc_hist)
             for k, v in list(fields.items())[:8]:
                 v = str(v)[:200]
                 out.append('<p><label>%s</label> '
@@ -719,15 +725,19 @@ def build_actions_html(actions, fields, base, url):
     else:
         out.append("<ul>")
         for a in picked:
-            out.append('<li><a href="%s/__s2m/click?u=%s&amp;i=%d&amp;t=%s">%s</a></li>'
-                       % (base, enc, a["i"],
-                          urllib.parse.quote(a["t"], safe=""), _h.escape(a["t"])))
+            href = ('%s/__s2m/click?u=%s&amp;i=%d&amp;t=%s'
+                    % (base, enc, a["i"],
+                       urllib.parse.quote(a["t"], safe="")))
+            if enc_hist:
+                href += '&amp;p=%s' % enc_hist
+            out.append('<li><a href="%s">%s</a></li>'
+                       % (href, _h.escape(a["t"])))
         out.append("</ul>")
     return "".join(out)
 
 
-def inject_actions(html, actions, fields, base, url):
-    extra = build_actions_html(actions, fields, base, url)
+def inject_actions(html, actions, fields, base, url, history=None):
+    extra = build_actions_html(actions, fields, base, url, history)
     if not extra:
         return html
     if isinstance(html, bytes):
@@ -827,13 +837,20 @@ class ProxyState:
         self.inc(js_pages=1, actions=len(actions))
         return html, final, actions, fields
 
-    def js_click(self, url, index, fields, text=None):
+    def js_click(self, url, index, fields, text=None, history=None):
         with self.cdp_lock:
             cdp = self._ensure_cdp()
             if cdp is None:
                 return None
             try:
                 cdp.navigate(url, wait=4.0)
+                for step in (history or []):
+                    if not isinstance(step, dict):
+                        continue
+                    cdp.click(int(step.get("i", 0)),
+                              fields=step.get("f") or {},
+                              wait=1.6,
+                              text=step.get("t") or None)
                 cdp.click(index, fields=fields, wait=3.0, text=text)
                 final = cdp.url() or url
                 if final != url:
@@ -1073,6 +1090,14 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
         except ValueError:
             index = 0
         text = qs.get("t", [""])[0] or None
+        history = []
+        if qs.get("p"):
+            try:
+                history = json.loads(_unb64(qs.get("p", [""])[0]))
+                if not isinstance(history, list):
+                    history = []
+            except Exception:
+                history = []
         fields = {}
         for key, values in qs.items():
             if key.startswith("f_") and values:
@@ -1081,7 +1106,7 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
             self._send_bytes(400, [("Content-Type", "text/plain")],
                              b"bad click target")
             return
-        out = self.state.js_click(url, index, fields, text)
+        out = self.state.js_click(url, index, fields, text, history)
         if out is None:
             body = ("<html><body><h1>No se pudo ejecutar la acción</h1>"
                     "<p>Revisá que Chromium esté disponible.</p></body></html>")
@@ -1093,8 +1118,10 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
         body = distill_html(html.encode("utf-8", "replace"),
                             "text/html; charset=utf-8", final, caps,
                             self.state.cfg)
+        new_hist = list(history)[:6] + [({"i": index, "t": text, "f": fields}
+                                         if text or fields else {"i": index})]
         body = inject_actions(body, actions, page_fields,
-                              self._self_base(), final)
+                              self._self_base(), final, new_hist[-6:])
         self.state.log("CLICK %s -> %s" % (url[:70], final[:70]))
         self._send_bytes(200, [("Content-Type", "text/html; charset=utf-8")],
                          body if isinstance(body, bytes) else body.encode("utf-8"))
@@ -1256,7 +1283,7 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
             out_body = distill_html(raw, ctype, final_url, caps, cfg)
             if js_actions is not None:
                 out_body = inject_actions(out_body, js_actions[0], js_actions[1],
-                                          self._self_base(), final_url)
+                                          self._self_base(), final_url, [])
                 if isinstance(out_body, str):
                     out_body = out_body.encode("utf-8", "replace")
             out_hdrs.append(("Content-Type", "text/html; charset=utf-8"))

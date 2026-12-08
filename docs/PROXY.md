@@ -258,8 +258,10 @@ El proxy aplica transformaciones generales antes de entregar la página:
   formularios hacia `http://<proxy>:8080/__s2m/click`. Al activarlos, el proxy
   reabre la página, restaura los campos enviados, hace un click real con
   `Input.dispatchMouseEvent` y devuelve la página resultante con sus nuevas
-  acciones. Así se siguen flujos de varios pasos (Línea 98) y formularios JS
-  (tapas de Clarín) sin ejecutar JavaScript en la PS2.
+  acciones. Los enlaces llevan la **secuencia de clicks previos** (`p`), que el
+  proxy reproduce antes del click nuevo; así se siguen flujos de varios pasos
+  (Línea 98: partido → calle → intersección → arribos) y formularios JS (tapas
+  de Clarín) sin ejecutar JavaScript en la PS2.
 - **URLs UTF-8** se percent-encodean antes de hablar con el servidor, así
   `wiki/Tagma_(biología)` no rompe la petición.
 - **Texto** se normaliza a Latin-1 + emoji para el render de la PS2.
