@@ -40,6 +40,8 @@ import zlib
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import base64
+
 try:
     import io
     from PIL import Image  # type: ignore
@@ -69,6 +71,8 @@ from s2m_config import (  # noqa: E402
     DEFAULTS, ProxyConfig, RefererStore, UA_PROFILES,
     profile_headers, dest_for, normalize_html_text, expand_css_vars,
 )
+from s2m_browser import CdpBrowser  # noqa: E402
+
 
 DEFAULT_PORT = DEFAULTS["port"]
 DEFAULT_DISCOVER_PORT = DEFAULTS["discover_port"]
@@ -272,6 +276,8 @@ class PS2Distiller(HTMLParser):
         return True
 
     def _resolve_maybe(self, url: str) -> str:
+        if url.startswith("//"):
+            return urllib.parse.urlsplit(self.base_url).scheme + ":" + url
         if self.base_href and self.base_href != self.base_url and url:
             if not url.startswith(("http://", "https://", "#", "mailto:", "javascript:", "data:")):
                 return urllib.parse.urljoin(self.base_href, url)
@@ -290,6 +296,17 @@ class PS2Distiller(HTMLParser):
             if t not in VOID_TAGS:
                 self.drop_stack.append(t)
             return
+        if t == "details":
+            amap0 = dict((k.lower(), v or "") for k, v in attrs)
+            if "open" not in amap0:
+                if t not in VOID_TAGS:
+                    self.drop_stack.append(t)
+                return
+        if t not in VOID_TAGS:
+            amap0 = dict((k.lower(), v or "") for k, v in attrs)
+            if "hidden" in amap0 or amap0.get("aria-hidden", "").lower() == "true":
+                self.drop_stack.append(t)
+                return
         if t in ("script", "svg", "template", "canvas", "video", "audio",
                  "object", "embed", "math"):
             if t not in VOID_TAGS:
@@ -507,6 +524,9 @@ def looks_like_js_shell(html_bytes: bytes) -> bool:
         return True
     if len(stripped) < 1200:
         return True
+    # JS-only navigation: handlers instead of links, or javascript: hrefs.
+    if len(stripped) < 4000 and ("onclick=" in s or "javascript:" in s):
+        return True
     return False
 
 
@@ -652,12 +672,79 @@ class AssetCache:
             self.total_bytes += len(body)
 
 
+def _b64(text):
+    return base64.urlsafe_b64encode(text.encode("utf-8")).decode().rstrip("=")
+
+
+def _unb64(text):
+    pad = "=" * (-len(text) % 4)
+    return base64.urlsafe_b64decode(text + pad).decode("utf-8", "replace")
+
+
+def build_actions_html(actions, fields, base, url):
+    """Turn JS-only controls into plain links/forms the PS2 can activate."""
+    if not actions:
+        return ""
+    import html as _h
+    enc = _b64(url)
+    seen = set()
+    picked = []
+    for a in actions:
+        text = (a.get("t") or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        picked.append(a)
+        if len(picked) >= (8 if fields else 24):
+            break
+    if not picked:
+        return ""
+    out = ["<hr><h3>Acciones de la página</h3>"]
+    if fields:
+        out.append("<p>Completá los campos y elegí una acción:</p>")
+        for a in picked:
+            out.append('<form method="get" action="%s/__s2m/click">' % base)
+            out.append('<input type="hidden" name="u" value="%s">' % enc)
+            out.append('<input type="hidden" name="i" value="%d">' % a["i"])
+            out.append('<input type="hidden" name="t" value="%s">'
+                       % _h.escape(a["t"], quote=True))
+            for k, v in list(fields.items())[:8]:
+                v = str(v)[:200]
+                out.append('<p><label>%s</label> '
+                           '<input type="text" name="f_%s" value="%s"></p>'
+                           % (_h.escape(k), _h.escape(k), _h.escape(v, quote=True)))
+            out.append('<p><button type="submit">%s</button></p>'
+                       % _h.escape(a["t"]))
+            out.append("</form>")
+    else:
+        out.append("<ul>")
+        for a in picked:
+            out.append('<li><a href="%s/__s2m/click?u=%s&amp;i=%d&amp;t=%s">%s</a></li>'
+                       % (base, enc, a["i"],
+                          urllib.parse.quote(a["t"], safe=""), _h.escape(a["t"])))
+        out.append("</ul>")
+    return "".join(out)
+
+
+def inject_actions(html, actions, fields, base, url):
+    extra = build_actions_html(actions, fields, base, url)
+    if not extra:
+        return html
+    if isinstance(html, bytes):
+        html = html.decode("utf-8", "replace")
+    if "</body>" in html:
+        return html.replace("</body>", extra + "</body>", 1)
+    return html + extra
+
+
 class ProxyState:
     def __init__(self, args, ssl_ctx, cfg=None):
         self.args = args
         self.cfg = cfg or ProxyConfig()
         self.ssl_ctx = ssl_ctx
         self.browser = find_browser(self.cfg.get("browser_path"))
+        self.cdp = None
+        self.cdp_lock = threading.Lock()
         self.cache = AssetCache(
             max_bytes=max(0, self.cfg.get("cache_mb")) * 1024 * 1024,
             ttl_sec=self.cfg.get("cache_ttl"),
@@ -677,6 +764,8 @@ class ProxyState:
             "blocked": 0,
             "retries": 0,
             "errors": 0,
+            "js_pages": 0,
+            "actions": 0,
         }
         self.started = time.time()
 
@@ -690,6 +779,82 @@ class ProxyState:
         self.logs.append(line)
         if not self.cfg.get("quiet"):
             sys.stderr.write("[s2m] %s\n" % message)
+
+    # -- JavaScript rendering through a real browser ----------------------
+    def _ensure_cdp(self):
+        if self.cdp is not None:
+            return self.cdp
+        if not self.browser:
+            return None
+        self.cdp = CdpBrowser(self.browser).start()
+        return self.cdp
+
+    def _collect(self, cdp):
+        actions = cdp.eval(
+            "Array.prototype.slice.call(document.querySelectorAll("
+            "'[onclick], button, [role=\"button\"], summary'))"
+            ".map(function(e,i){var t=(e.innerText||e.textContent||'')"
+            ".replace(/\\s+/g,' ').trim();return {i:i,t:t};})"
+            ".filter(function(a){return a.t.length>0;})") or []
+        fields = cdp.eval(
+            "(function(){var out={};var els=document.querySelectorAll("
+            "'input, textarea, select');for(var i=0;i<els.length;i++){"
+            "var e=els[i];var k=e.id||e.name;if(!k)continue;"
+            "var t=(e.type||'').toLowerCase();"
+            "if(t==='hidden'||t==='submit'||t==='button'||t==='image')continue;"
+            "out[k]=e.value;}return out;})()") or {}
+        return actions, fields
+
+    def js_render(self, url):
+        with self.cdp_lock:
+            cdp = self._ensure_cdp()
+            if cdp is None:
+                return None
+            try:
+                cdp.navigate(url, wait=2.5)
+                cdp.prune()
+                html = cdp.html()
+                final = cdp.url() or url
+                actions, fields = self._collect(cdp)
+            except Exception as e:
+                self.log("CDP render failed: %s" % e)
+                try:
+                    cdp.stop()
+                except Exception:
+                    pass
+                self.cdp = None
+                return None
+        self.inc(js_pages=1, actions=len(actions))
+        return html, final, actions, fields
+
+    def js_click(self, url, index, fields, text=None):
+        with self.cdp_lock:
+            cdp = self._ensure_cdp()
+            if cdp is None:
+                return None
+            try:
+                cdp.navigate(url, wait=4.0)
+                cdp.click(index, fields=fields, wait=3.0, text=text)
+                final = cdp.url() or url
+                if final != url:
+                    cdp.navigate(final, wait=3.0)
+                cdp.prune()
+                html = cdp.html()
+                final = cdp.url() or final
+                actions, page_fields = self._collect(cdp)
+            except Exception as e:
+                self.log("CDP click failed: %s" % e)
+                return None
+        self.inc(js_pages=1, actions=len(actions))
+        return html, final, actions, page_fields
+
+    def close(self):
+        if self.cdp is not None:
+            try:
+                self.cdp.stop()
+            except Exception:
+                pass
+            self.cdp = None
 
     def snapshot(self):
         with self.lock:
@@ -884,7 +1049,63 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    def _self_base(self):
+        try:
+            ip, port = self.connection.getsockname()[:2]
+        except Exception:
+            ip, port = "127.0.0.1", self.server.server_port
+        if ip in ("0.0.0.0", "::"):
+            ips = get_lan_ips()
+            ip = ips[0] if ips else "127.0.0.1"
+        return "http://%s:%d" % (ip, port)
+
+    def _click_query(self):
+        split = urllib.parse.urlsplit(self.path)
+        if split.scheme in ("http", "https"):
+            return split.query
+        return self.path.split("?", 1)[1] if "?" in self.path else ""
+
+    def _handle_click(self):
+        qs = urllib.parse.parse_qs(self._click_query())
+        url = _unb64(qs.get("u", [""])[0]) if qs.get("u") else ""
+        try:
+            index = int(qs.get("i", ["0"])[0] or 0)
+        except ValueError:
+            index = 0
+        text = qs.get("t", [""])[0] or None
+        fields = {}
+        for key, values in qs.items():
+            if key.startswith("f_") and values:
+                fields[key[2:]] = values[0]
+        if not url.startswith(("http://", "https://")):
+            self._send_bytes(400, [("Content-Type", "text/plain")],
+                             b"bad click target")
+            return
+        out = self.state.js_click(url, index, fields, text)
+        if out is None:
+            body = ("<html><body><h1>No se pudo ejecutar la acción</h1>"
+                    "<p>Revisá que Chromium esté disponible.</p></body></html>")
+            self._send_bytes(502, [("Content-Type", "text/html; charset=utf-8")],
+                             body.encode("utf-8"))
+            return
+        html, final, actions, page_fields = out
+        caps = parse_caps(self.headers.get("X-S2M-Caps", ""), self.state.cfg.caps())
+        body = distill_html(html.encode("utf-8", "replace"),
+                            "text/html; charset=utf-8", final, caps,
+                            self.state.cfg)
+        body = inject_actions(body, actions, page_fields,
+                              self._self_base(), final)
+        self.state.log("CLICK %s -> %s" % (url[:70], final[:70]))
+        self._send_bytes(200, [("Content-Type", "text/html; charset=utf-8")],
+                         body if isinstance(body, bytes) else body.encode("utf-8"))
+
     def _handle_proxy(self, method: str):
+        split_path = urllib.parse.urlsplit(self.path)
+        click_path = (split_path.path if split_path.scheme else
+                      self.path.split("?", 1)[0])
+        if click_path == "/__s2m/click":
+            self._handle_click()
+            return
         if self._is_origin_status():
             if self.path in ("/", "/status", "/health"):
                 body = render_status_page(
@@ -1013,22 +1234,34 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
         elif ("html" in ct_main or
               (ct_main == "" and raw.lstrip()[:1] == b"<")):
             js_mode = cfg.get("js")
-            if method == "GET" and self.state.browser and (
-                js_mode == "always" or (js_mode == "auto" and looks_like_js_shell(raw))
-            ):
-                try:
-                    raw = render_with_browser(
-                        self.state.browser, target,
-                        timeout=cfg.get("js_timeout"),
-                        virtual_time=cfg.get("js_virtual_time"),
-                    )
+            js_actions = None
+            final_url = target
+            if method == "GET" and self.state.browser and js_mode in ("auto", "always"):
+                rendered = self.state.js_render(target)
+                if rendered is not None:
+                    html, final_url, actions, page_fields = rendered
+                    raw = html.encode("utf-8", "replace")
                     ctype = "text/html; charset=utf-8"
-                except Exception:
-                    pass
-            out_body = distill_html(raw, ctype, target, caps, cfg)
+                    js_actions = (actions, page_fields, final_url)
+                else:
+                    try:
+                        raw = render_with_browser(
+                            self.state.browser, target,
+                            timeout=cfg.get("js_timeout"),
+                            virtual_time=cfg.get("js_virtual_time"),
+                        )
+                        ctype = "text/html; charset=utf-8"
+                    except Exception:
+                        pass
+            out_body = distill_html(raw, ctype, final_url, caps, cfg)
+            if js_actions is not None:
+                out_body = inject_actions(out_body, js_actions[0], js_actions[1],
+                                          self._self_base(), final_url)
+                if isinstance(out_body, str):
+                    out_body = out_body.encode("utf-8", "replace")
             out_hdrs.append(("Content-Type", "text/html; charset=utf-8"))
             if cfg.get("referer_chain"):
-                self.state.referers.remember(target)
+                self.state.referers.remember(final_url)
         else:
             out_hdrs.append(("Content-Type", ctype or "application/octet-stream"))
             out_body = raw[:caps["net_max"]]
@@ -1323,6 +1556,8 @@ class ProxyRunner:
 
     def stop(self):
         self.stop_ev.set()
+        if self.state is not None:
+            self.state.close()
         if self.srv is not None:
             try:
                 self.srv.shutdown()

@@ -807,6 +807,11 @@ static void apply_computed(S2M_Node *n, const css_computed_style *st)
                         v == CSS_DISPLAY_TABLE ||
                         v == CSS_DISPLAY_FLEX ||
                         v == CSS_DISPLAY_GRID);
+    s->is_flex = (v == CSS_DISPLAY_FLEX ||
+                  v == CSS_DISPLAY_INLINE_FLEX ||
+                  v == CSS_DISPLAY_GRID);
+    s->list_none = (css_computed_list_style_type(st) ==
+                    CSS_LIST_STYLE_TYPE_NONE);
 
     v = css_computed_visibility(st);
     if (v != CSS_VISIBILITY_INHERIT &&

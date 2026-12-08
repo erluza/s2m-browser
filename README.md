@@ -110,6 +110,10 @@ runtime and draws through gsKit.
 - HTML5 semantic blocks (`header`, `nav`, `main`, `section`, `article`, `aside`,
   `footer`, `figure`) participate in layout, with CSS margins, padding,
   `max-width` centring, block backgrounds and top/bottom borders.
+- Flex/grid containers with 2–4 block children are laid out in equal columns,
+  which is enough for card grids, file lists and toolbars.
+- `list-style: none` removes breadcrumb numbering, and light text over light
+  blocks is darkened to keep contrast.
 - Images honour the `width`/`height` attributes, so logos and thumbnails keep
   their intended size.
 - Paragraphs, headings, lists, tables, `pre`, `blockquote`, links, forms,
@@ -170,12 +174,17 @@ runtime and draws through gsKit.
 
 ### JavaScript via proxy
 
-`proxy/s2m_proxy.py` uses headless Chromium (`--dump-dom`) to run JavaScript,
-strip `<script>` tags and return the final DOM. The default mode is `auto`: it
-renders with Chromium when the page looks script-generated (empty SPA root,
-hydration markers, or little visible text), so sites that build their content
-at runtime work. Assets pass through without execution. It ships with a
-self-test:
+`proxy/s2m_proxy.py` drives a real headless Chromium over the DevTools
+protocol: it navigates, waits, removes every element the browser hides
+(`display:none`, zero size, off-screen menus) and returns the final DOM. The
+default mode is `auto`, so every HTML page gets a real browser render.
+
+For controls that only work through JavaScript (buttons with `onclick`,
+JS-only rows), the proxy appends an **Actions** section with links and forms
+that point back to `/__s2m/click`. Activating one reopens the page, restores
+the field values, performs a trusted mouse click and returns the resulting
+page with its new actions. This lets the PS2 follow multi-step flows without a
+JS engine on the console. It ships with a self-test:
 
 ```sh
 python3 proxy/s2m_proxy.py --selftest
@@ -356,9 +365,10 @@ memory.
   `background-image` or gradients.
 - **CSS:** libcss resolves selectors, cascade, specificity and inheritance.
   Layout applies colour, typography, alignment, whitespace, `display`,
-  `visibility`, margins, padding, `max-width`, block backgrounds and top/bottom
-  borders. Floats, flex/grid placement, positioning, `gap`, shadows, rounded
-  corners and `@import` are not applied yet.
+  `visibility`, margins, padding, `max-width`, block backgrounds, top/bottom
+  borders and an equal-column approximation of flex/grid rows (2–4 children).
+  Floats, flex wrapping, positioning, `gap`, shadows, rounded corners,
+  filters and `@import` are not applied yet.
 - **Cookies:** session jar in RAM, without `HttpOnly`, `Secure` or `SameSite`.
 - **Tabs:** maximum four, cached in RAM; they are not restored on restart.
 - **4:3:** this is a 640 px viewport centered in the 480p output, not a GS mode

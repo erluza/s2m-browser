@@ -12,6 +12,7 @@ typedef struct {
     int line_start_run;
     int line_align;
     int on_light;
+    int force_dark;
     int cell_pad;
 } B;
 
@@ -110,6 +111,12 @@ static int href_id(B *b, S2M_Str href)
     return b->L->nhrefs++;
 }
 
+static int very_light(uint32_t c)
+{
+    int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+    return (r + g + b) / 3 > 200;
+}
+
 static int add_run(B *b, S2M_Str text, const S2M_Style *st, int href)
 {
     S2M_Run *r;
@@ -123,6 +130,8 @@ static int add_run(B *b, S2M_Str text, const S2M_Style *st, int href)
     r->y = (int16_t)b->y;
     r->w = (uint16_t)text_px(text, st->scale > 1 ? 2 : 1);
     r->color = st->color;
+    if (b->force_dark && very_light(r->color))
+        r->color = 0x202020;
     r->href = (int16_t)href;
     r->bold = st->bold;
     r->underline = st->underline || href >= 0;
@@ -582,16 +591,12 @@ static void layout_img(B *b, S2M_Node *n, int href)
     S2M_Style st = n->style;
     char buf[256];
     int o = 0;
+    if (alt == NULL || *alt == 0)
+        return;  /* missing icon/decoration: do not print "[img]" noise */
     st.color = 0x666666;
     buf[o++] = '[';
-    if (alt != NULL && *alt) {
-        while (*alt && o < (int)sizeof(buf) - 3)
-            buf[o++] = *alt++;
-    } else {
-        const char *t = "img";
-        while (*t && o < (int)sizeof(buf) - 3)
-            buf[o++] = *t++;
-    }
+    while (*alt && o < (int)sizeof(buf) - 3)
+        buf[o++] = *alt++;
     buf[o++] = ']';
     emit_word(b, s2m_str_dup(b->doc->arena, buf, o), &st, href);
 }
@@ -764,7 +769,7 @@ static void layout_list(B *b, S2M_Node *n)
         b->x = b->left;
         b->line_align = 0;
         b->line_start_run = b->L->nruns;
-        if (ordered) {
+        if (ordered && !n->style.list_none) {
             int v = num++;
             char tmp[12];
             int ti = 0;
@@ -1009,11 +1014,69 @@ static int node_bottom_gap(S2M_Node *n)
     return g;
 }
 
+static int flex_children(S2M_Node *n)
+{
+    int count = 0;
+    S2M_Node *c;
+    for (c = n->first; c != NULL; c = c->next) {
+        if (c->type != S2M_NODE_ELEM || c->style.display_none)
+            continue;
+        if (!node_is_block(c))
+            return -1;
+        count++;
+        if (count > 4)
+            return -1;
+    }
+    return count;
+}
+
+static int layout_flex_row(B *b, S2M_Node *n)
+{
+    int count = flex_children(n);
+    int avail, colw, gap = 8, x, y0, maxb, i = 0;
+    S2M_Node *c;
+    int save_left = b->left, save_right = b->right;
+    if (count < 2)
+        return 0;
+    avail = b->right - b->left;
+    if (avail < 320)
+        return 0;
+    colw = (avail - gap * (count - 1)) / count;
+    if (colw < 80)
+        return 0;
+    y0 = b->y;
+    maxb = y0;
+    x = b->left;
+    for (c = n->first; c != NULL; c = c->next) {
+        if (c->type != S2M_NODE_ELEM || c->style.display_none)
+            continue;
+        b->left = x;
+        b->right = x + colw;
+        b->x = b->left;
+        b->line_used = 0;
+        b->line_h = S2M_CELL_H;
+        b->line_start_run = b->L->nruns;
+        b->line_align = 0;
+        layout_block(b, c);
+        if (b->y > maxb)
+            maxb = b->y;
+        x += colw + gap;
+        i++;
+    }
+    b->left = save_left;
+    b->right = save_right;
+    b->x = b->left;
+    b->y = maxb;
+    if (b->y > b->L->height)
+        b->L->height = b->y;
+    return i > 1;
+}
+
 static void layout_block(B *b, S2M_Node *n)
 {
     int save_left, save_right;
     int indent_l, indent_r;
-    int y0, bg_idx = -1, bg_x = 0, bg_w = 0;
+    int y0, bg_idx = -1, bg_x = 0, bg_w = 0, old_dark;
     if (n == NULL || n->style.display_none)
         return;
     flush_line(b);
@@ -1024,11 +1087,14 @@ static void layout_block(B *b, S2M_Node *n)
                       n->style.border_t, n->style.border_t_color);
         b->y += n->style.border_t;
     }
+    old_dark = b->force_dark;
     if (n->style.bg_set) {
         bg_x = b->left;
         bg_w = b->right - b->left;
         add_fill_rect(b, bg_x, b->y, bg_w, 1, n->style.bg);
         bg_idx = b->L->nrects - 1;
+        if (is_light_color(n->style.bg))
+            b->force_dark = 1;
     }
     if (n->style.pad_t_set)
         b->y += n->style.pad_t;
@@ -1062,6 +1128,10 @@ static void layout_block(B *b, S2M_Node *n)
     b->line_align = n->style.align;
     if (n->tag == S2M_TAG_FORM)
         b->line_align = 0;
+    if (n->style.is_flex && n->tag != S2M_TAG_TABLE &&
+        layout_flex_row(b, n)) {
+        /* Children were laid out side by side. */
+    } else {
     switch (n->tag) {
     case S2M_TAG_HR:
         add_rect(b, b->left, b->y + 3, b->right - b->left, 1, 0xB0B0B0, 0);
@@ -1090,6 +1160,7 @@ static void layout_block(B *b, S2M_Node *n)
         flush_line(b);
         break;
     }
+    }
     b->left = save_left;
     b->right = save_right;
     b->line_align = 0;
@@ -1107,6 +1178,7 @@ static void layout_block(B *b, S2M_Node *n)
         b->y += n->style.border_b;
     }
     b->y += node_bottom_gap(n);
+    b->force_dark = old_dark;
     if (b->y > b->L->height)
         b->L->height = b->y;
 }
@@ -1233,9 +1305,17 @@ static void collect_form_node(S2M_Document *doc, S2M_Node *n)
         else if (type != NULL && strcasecmp(type, "button") == 0)
             f->button_type = 2;
         form_copy_text(n, f->value, (int)sizeof(f->value), &used);
+        if (used == 0) {
+            const char *label = s2m_attr_cstr(n, "aria-label");
+            if (label == NULL || *label == 0)
+                label = s2m_attr_cstr(n, "title");
+            if (label != NULL && *label != 0) {
+                snprintf(f->value, sizeof(f->value), "%s", label);
+                used = 1;
+            }
+        }
         if (used == 0)
-            snprintf(f->value, sizeof(f->value),
-                     f->button_type == 1 ? "Reset" : "Submit");
+            return;  /* icon-only button: no accessible name, skip it */
     } else {
         S2M_Node *c;
         f->type = S2M_FIELD_SELECT;

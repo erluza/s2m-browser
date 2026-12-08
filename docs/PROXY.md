@@ -188,7 +188,7 @@ el problema es el IP o el firewall, no los headers.
 
 | Opción | Default | Efecto |
 |---|---|---|
-| Modo | `Automático` | `auto` detecta SPAs y páginas con poco texto visible |
+| Modo | `Automático` | `auto` renderiza todo HTML en Chromium real |
 | Ruta del navegador | automático | Chromium, Chrome o Edge |
 | Timeout | `25` s | Corte del render headless |
 | Virtual time | `5000` ms | Tiempo simulado de la página |
@@ -248,10 +248,18 @@ El proxy aplica transformaciones generales antes de entregar la página:
 - **Emoji sin soporte** en la fuente de la PS2 se convierten en etiquetas
   cortas (`🗺️` → `[mapa]`, `📲` → `[app]`, `📍` → `(o)`); los 76 emoji que
   S2M dibuja se envían como entidades.
-- **JavaScript:** en modo `auto` el proxy lanza Chromium cuando el HTML
-  inicial parece un esqueleto (raíz `#app`/`#root`, marcadores de hidratación
-  o menos de 1200 caracteres de texto visible) y devuelve el DOM final. Así
-  funcionan listas y tarjetas que se pintan por `fetch()`.
+- **JavaScript:** en modo `auto` el proxy renderiza **todo HTML** en un
+  Chromium real vía CDP: navega, espera, ejecuta el JS del sitio y devuelve el
+  DOM final. Antes de entregarlo **poda** los nodos que el navegador mantiene
+  ocultos (`display:none`, tamaño ≤1 px, opacidad 0, menús fuera de pantalla),
+  lo que elimina mega-menús y diálogos cerrados de sitios como GitHub.
+- **Acciones:** los controles que solo funcionan con JS (botones con `onclick`,
+  filas sin `href`) se publican al final de la página como enlaces o
+  formularios hacia `http://<proxy>:8080/__s2m/click`. Al activarlos, el proxy
+  reabre la página, restaura los campos enviados, hace un click real con
+  `Input.dispatchMouseEvent` y devuelve la página resultante con sus nuevas
+  acciones. Así se siguen flujos de varios pasos (Línea 98) y formularios JS
+  (tapas de Clarín) sin ejecutar JavaScript en la PS2.
 - **URLs UTF-8** se percent-encodean antes de hablar con el servidor, así
   `wiki/Tagma_(biología)` no rompe la petición.
 - **Texto** se normaliza a Latin-1 + emoji para el render de la PS2.

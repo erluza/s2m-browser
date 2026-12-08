@@ -91,6 +91,8 @@ typedef struct S2M_Style {
     uint8_t pre;
     uint8_t display_none;
     uint8_t display_block;
+    uint8_t is_flex;
+    uint8_t list_none;
     uint8_t scale;       /* 1 or 2 */
     uint8_t align;       /* 0 left, 1 center, 2 right */
     uint8_t bg_set;
