@@ -64,27 +64,21 @@ except Exception:
     HAS_CERTIFI = False
 
 
-DEFAULT_PORT = 8080
-DEFAULT_DISCOVER_PORT = 8081
-DISCOVER_MAGIC = b"S2M_PROXY_DISCOVER"
-USER_AGENT = (
-    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from s2m_config import (  # noqa: E402
+    DEFAULTS, ProxyConfig, RefererStore, UA_PROFILES,
+    profile_headers, dest_for, normalize_html_text,
 )
+
+DEFAULT_PORT = DEFAULTS["port"]
+DEFAULT_DISCOVER_PORT = DEFAULTS["discover_port"]
+DISCOVER_MAGIC = b"S2M_PROXY_DISCOVER"
+USER_AGENT = UA_PROFILES["chrome-desktop"]["ua"]
 
 # Conservative defaults safely below S2M Browser hard limits:
 #   HTML abort = 512 KB, H5_MAX_NODES = 20000, img tags = 64,
 #   S2M_MAX_CSS_BLOCKS = 8, S2M_NET_MAX = 1 MB.
-DEFAULT_CAPS = {
-    "vw": 720,
-    "html_max": 448 * 1024,
-    "nodes_max": 15000,
-    "img_tags_max": 48,
-    "css_blocks_max": 8,
-    "css_bytes_max": 48 * 1024,
-    "net_max": 960 * 1024,
-    "img_max_h": 360,
-}
+DEFAULT_CAPS = ProxyConfig().caps()
 
 VOID_TAGS = frozenset({
     "area", "base", "br", "col", "embed", "hr", "img", "input",
@@ -108,7 +102,13 @@ KEEP_ATTRS = frozenset({
 PRE_TAGS = frozenset({"pre", "textarea", "code", "style"})
 
 
-def find_browser():
+def find_browser(preferred=None):
+    if preferred:
+        if os.path.isfile(preferred):
+            return preferred
+        found = shutil.which(preferred)
+        if found:
+            return found
     env = os.environ.get("S2M_BROWSER")
     if env:
         return env
@@ -163,8 +163,8 @@ def parse_size_val(val: str, default: int) -> int:
     return n
 
 
-def parse_caps(header_val: str) -> dict:
-    caps = dict(DEFAULT_CAPS)
+def parse_caps(header_val: str, base=None) -> dict:
+    caps = dict(base or DEFAULT_CAPS)
     if not header_val:
         return caps
     for part in header_val.split(";"):
@@ -230,10 +230,12 @@ def decode_html_bytes(raw: bytes, content_type: str) -> str:
 class PS2Distiller(HTMLParser):
     """Stream-friendly HTML/CSS simplifier bounded by PS2 memory & engine limits."""
 
-    def __init__(self, base_url: str, caps: dict):
+    def __init__(self, base_url: str, caps: dict, cfg=None):
         super().__init__(convert_charrefs=True)
         self.base_url = base_url
         self.caps = caps
+        self.cfg = cfg
+        self.strip_chrome = bool(cfg.get("strip_chrome")) if cfg else False
         self.out = []
         self.out_bytes = 0
         self.node_count = 0
@@ -293,6 +295,10 @@ class PS2Distiller(HTMLParser):
                 self.drop_stack.append(t)
             if t in ("video", "audio"):
                 self._emit(f"[{t}]")
+            return
+        if self.strip_chrome and t in ("nav", "aside", "footer"):
+            if t not in VOID_TAGS:
+                self.drop_stack.append(t)
             return
         if t == "iframe":
             if t not in VOID_TAGS:
@@ -466,12 +472,16 @@ class PS2Distiller(HTMLParser):
         return text.encode("utf-8", "replace")
 
 
-def distill_html(raw: bytes, content_type: str, base_url: str, caps: dict) -> bytes:
+def distill_html(raw: bytes, content_type: str, base_url: str, caps: dict,
+                 cfg=None) -> bytes:
     text = decode_html_bytes(raw, content_type)
-    parser = PS2Distiller(base_url, caps)
+    parser = PS2Distiller(base_url, caps, cfg)
     parser.feed(text)
     parser.close()
-    return parser.finish()
+    out = parser.finish()
+    if cfg is not None:
+        out = normalize_html_text(out, cfg).encode("utf-8", "replace")
+    return out
 
 
 def looks_like_js_shell(html_bytes: bytes) -> bool:
@@ -485,12 +495,13 @@ def looks_like_js_shell(html_bytes: bytes) -> bool:
     return has_root and len(stripped) < 160
 
 
-def render_with_browser(browser_bin: str, url: str, timeout: int = 25) -> bytes:
+def render_with_browser(browser_bin: str, url: str, timeout: int = 25,
+                        virtual_time: int = 5000) -> bytes:
     profile = tempfile.mkdtemp(prefix="s2m-proxy-")
     cmd = [
         browser_bin, "--headless=new", "--no-sandbox", "--disable-gpu",
         "--disable-dev-shm-usage", "--hide-scrollbars",
-        "--virtual-time-budget=5000", "--timeout=20000",
+        f"--virtual-time-budget={int(virtual_time)}", "--timeout=20000",
         f"--user-data-dir={profile}", "--dump-dom", url,
     ]
     try:
@@ -504,10 +515,25 @@ def render_with_browser(browser_bin: str, url: str, timeout: int = 25) -> bytes:
         shutil.rmtree(profile, ignore_errors=True)
 
 
-def adapt_image(data: bytes, ctype: str, caps: dict):
-    """Resize/transcode images so stb_image on PS2 decodes them within budget."""
+def adapt_image(data: bytes, ctype: str, caps: dict, cfg=None):
+    """Resize/transcode images so stb_image on PS2 decodes them within budget.
+
+    The compression ``level`` (off/low/medium/high/ultra) controls the target
+    height, JPEG quality and byte budget. Images already small enough are
+    passed through untouched, so quality is only traded when it is needed.
+    """
     ct_low = (ctype or "").split(";")[0].strip().lower()
     supported = ("image/jpeg", "image/jpg", "image/png", "image/gif", "image/bmp")
+
+    level = cfg.get("image_level") if cfg else "medium"
+    if cfg is None:
+        max_w, max_h, quality, max_bytes = caps.get("vw", 720), caps.get("img_max_h", 360), 80, 0
+        skip_kb, keep_png = 0, False
+    else:
+        max_w, max_h = cfg.image_max_w(), cfg.image_max_h()
+        quality, max_bytes = cfg.image_quality(), cfg.image_max_bytes()
+        skip_kb, keep_png = cfg.get("img_skip_kb"), cfg.get("keep_png")
+
     if not HAS_PIL:
         if ct_low and ct_low not in supported and not ct_low.startswith("application/octet-stream"):
             return None, ct_low
@@ -518,31 +544,55 @@ def adapt_image(data: bytes, ctype: str, caps: dict):
     if ct_low == "image/svg+xml" or data.lstrip()[:64].lower().startswith((b"<svg", b"<?xml")):
         return None, "image/svg+xml"
 
+    # Tiny images are not worth a re-encode.
+    if skip_kb and len(data) <= skip_kb * 1024 and ct_low in supported:
+        return data, ct_low
+
     try:
         img = Image.open(io.BytesIO(data))
         w, h = img.size
-        max_w = caps["vw"]
-        max_h = caps["img_max_h"]
-        needs_resize = (w > max_w or h > max_h)
-        needs_transcode = ct_low not in supported or len(data) > 256 * 1024
+        if level == "off":
+            needs_resize = False
+            budget_hit = False
+            needs_transcode = ct_low not in supported or len(data) > caps["net_max"]
+        else:
+            needs_resize = (max_w and w > max_w) or (max_h and h > max_h)
+            budget_hit = bool(max_bytes and len(data) > max_bytes)
+            needs_transcode = ct_low not in supported or len(data) > 320 * 1024 or budget_hit
         if not needs_resize and not needs_transcode:
             return data, (ct_low or "image/png")
+
         if needs_resize:
-            scale = min(max_w / float(w), max_h / float(h), 1.0)
+            scale = 1.0
+            if max_w:
+                scale = min(scale, max_w / float(w))
+            if max_h:
+                scale = min(scale, max_h / float(h))
+            scale = min(scale, 1.0)
             nw = max(1, int(round(w * scale)))
             nh = max(1, int(round(h * scale)))
             img = img.resize((nw, nh), Image.Resampling.LANCZOS)
-        has_alpha = (img.mode in ("RGBA", "LA")) or (
+
+        has_alpha = (img.mode in ("RGBA", "LA", "PA")) or (
             img.mode == "P" and "transparency" in img.info
         )
         buf = io.BytesIO()
-        if has_alpha:
-            img.convert("RGBA").save(buf, format="PNG", optimize=True)
+        if has_alpha or keep_png:
+            if has_alpha:
+                img = img.convert("RGBA")
+            else:
+                img = img.convert("RGB")
+            img.save(buf, format="PNG", optimize=True)
             out_ct = "image/png"
         else:
-            img.convert("RGB").save(buf, format="JPEG", quality=80, optimize=True)
+            img.convert("RGB").save(buf, format="JPEG", quality=quality,
+                                    optimize=True, progressive=False)
             out_ct = "image/jpeg"
-        return buf.getvalue(), out_ct
+        adapted = buf.getvalue()
+        # Never return something bigger than the original.
+        if len(adapted) >= len(data) and ct_low in supported:
+            return data, ct_low
+        return adapted, out_ct
     except Exception:
         if ct_low in supported and len(data) <= caps["net_max"]:
             return data, ct_low
@@ -588,11 +638,17 @@ class AssetCache:
 
 
 class ProxyState:
-    def __init__(self, args, ssl_ctx):
+    def __init__(self, args, ssl_ctx, cfg=None):
         self.args = args
+        self.cfg = cfg or ProxyConfig()
         self.ssl_ctx = ssl_ctx
-        self.browser = find_browser()
-        self.cache = AssetCache()
+        self.browser = find_browser(self.cfg.get("browser_path"))
+        self.cache = AssetCache(
+            max_bytes=max(0, self.cfg.get("cache_mb")) * 1024 * 1024,
+            ttl_sec=self.cfg.get("cache_ttl"),
+        )
+        self.referers = RefererStore()
+        self.logs = collections.deque(maxlen=max(20, self.cfg.get("log_lines")))
         self.lock = threading.Lock()
         self.stats = {
             "requests": 0,
@@ -600,12 +656,33 @@ class ProxyState:
             "cache_hits": 0,
             "bytes_in": 0,
             "bytes_out": 0,
+            "images": 0,
+            "images_in": 0,
+            "images_out": 0,
+            "blocked": 0,
+            "retries": 0,
+            "errors": 0,
         }
+        self.started = time.time()
 
     def inc(self, **kw):
         with self.lock:
             for k, v in kw.items():
                 self.stats[k] = self.stats.get(k, 0) + v
+
+    def log(self, message):
+        line = time.strftime("%H:%M:%S ") + message
+        self.logs.append(line)
+        if not self.cfg.get("quiet"):
+            sys.stderr.write("[s2m] %s\n" % message)
+
+    def snapshot(self):
+        with self.lock:
+            st = dict(self.stats)
+        st["uptime"] = int(time.time() - self.started)
+        st["saved"] = max(0, st["bytes_in"] - st["bytes_out"])
+        st["log"] = list(self.logs)
+        return st
 
 
 def make_ssl_context(insecure: bool = False):
@@ -637,7 +714,8 @@ def decompress_body(raw: bytes, encoding: str) -> bytes:
 
 
 def fetch_upstream(method: str, url: str, req_headers: dict, req_body: bytes,
-                   ssl_ctx, timeout: int = 20, max_bytes: int = 6 * 1024 * 1024):
+                   ssl_ctx, timeout: int = 20, max_bytes: int = 6 * 1024 * 1024,
+                   base_headers=None):
     u = urllib.parse.urlsplit(url)
     scheme = u.scheme.lower()
     host = u.hostname or ""
@@ -653,19 +731,12 @@ def fetch_upstream(method: str, url: str, req_headers: dict, req_body: bytes,
     else:
         raise ValueError(f"Unsupported scheme: {scheme}")
 
-    encs = ["gzip", "deflate"]
-    if HAS_BROTLI:
-        encs.append("br")
-
-    out_headers = {
-        "Host": u.netloc,
-        "User-Agent": req_headers.get("User-Agent") or USER_AGENT,
-        "Accept": "text/html,application/xhtml+xml,image/png,image/jpeg,image/gif,*/*;q=0.8",
-        "Accept-Encoding": ", ".join(encs),
-        "Connection": "close",
-    }
+    out_headers = dict(base_headers or profile_headers(
+        ProxyConfig(), referer=req_headers.get("Referer") or None,
+        dest=dest_for(req_headers.get("Content-Type", ""), url)))
+    out_headers["Host"] = u.netloc
     for k in ("Cookie", "Content-Type", "Referer", "Origin"):
-        if k in req_headers and req_headers[k]:
+        if req_headers.get(k):
             out_headers[k] = req_headers[k]
     if req_body is not None:
         out_headers["Content-Length"] = str(len(req_body))
@@ -708,6 +779,7 @@ def render_status_page(state: ProxyState, port: int, dport: int) -> bytes:
     ip_list = ", ".join(f"{ip}:{port}" for ip in ips) if ips else f"127.0.0.1:{port}"
     with state.lock:
         st = dict(state.stats)
+    cfg = state.cfg
     saved = max(0, st["bytes_in"] - st["bytes_out"])
     html_text = f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>S2M Proxy Ready</title>
@@ -723,9 +795,13 @@ a{{color:#8ab4f8}}
 <table>
 <tr><th>LAN Endpoint</th><td>{html_mod.escape(ip_list)}</td></tr>
 <tr><th>UDP Discovery</th><td>0.0.0.0:{dport}</td></tr>
-<tr><th>Image Resize (Pillow)</th><td>{"enabled" if HAS_PIL else "disabled (stdlib pass-through)"}</td></tr>
-<tr><th>JS Mode</th><td>{html_mod.escape(state.args.js)} ({html_mod.escape(state.browser or "no browser")})</td></tr>
+<tr><th>Image level</th><td>{html_mod.escape(str(cfg.get("image_level")))} (Pillow: {"yes" if HAS_PIL else "no"})</td></tr>
+<tr><th>Browser profile</th><td>{html_mod.escape(str(cfg.get("ua_profile")))}</td></tr>
+<tr><th>Text mode</th><td>{html_mod.escape(str(cfg.get("text_mode")))}</td></tr>
+<tr><th>JS Mode</th><td>{html_mod.escape(str(cfg.get("js")))} ({html_mod.escape(state.browser or "no browser")})</td></tr>
 <tr><th>Requests / HTTPS / Cache</th><td>{st["requests"]} / {st["https"]} / {st["cache_hits"]}</td></tr>
+<tr><th>Images adapted</th><td>{st.get("images", 0)}</td></tr>
+<tr><th>Blocked / retried</th><td>{st.get("blocked", 0)} / {st.get("retries", 0)}</td></tr>
 <tr><th>PS2 Bandwidth Saved</th><td>{saved // 1024} KB</td></tr>
 </table>
 <h2>Quick Test Links</h2>
@@ -743,7 +819,7 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
     state: ProxyState = None
 
     def log_message(self, fmt, *args):
-        if not getattr(self.state.args, "quiet", False):
+        if not self.state.cfg.get("quiet"):
             sys.stderr.write("[s2m] %s\n" % (fmt % args))
 
     def _is_origin_status(self) -> bool:
@@ -775,7 +851,7 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
             if self.path in ("/", "/status", "/health"):
                 body = render_status_page(
                     self.state, self.server.server_port,
-                    self.state.args.discover_port
+                    self.state.cfg.get("discover_port")
                 )
                 self._send_bytes(200, [("Content-Type", "text/html; charset=utf-8")], body)
             else:
@@ -783,7 +859,21 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
             return
 
         target = self.path
-        caps = parse_caps(self.headers.get("X-S2M-Caps", ""))
+        cfg = self.state.cfg
+        parts = urllib.parse.urlsplit(target)
+        host = (parts.hostname or "").lower()
+        netloc = (parts.netloc or "").lower()
+
+        if cfg.is_blocked(host) or cfg.is_blocked(netloc):
+            self.state.inc(blocked=1, requests=1)
+            self.state.log("BLOCK %s" % target[:120])
+            body = ("<html><body><h1>Blocked by S2M proxy</h1>"
+                    "<p>%s is on the local block list.</p></body></html>"
+                    % html_mod.escape(netloc or host)).encode("utf-8")
+            self._send_bytes(403, [("Content-Type", "text/html; charset=utf-8")], body)
+            return
+
+        caps = parse_caps(self.headers.get("X-S2M-Caps", ""), cfg.caps())
         self.state.inc(requests=1, https=1 if target.startswith("https://") else 0)
 
         req_body = None
@@ -797,25 +887,59 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
 
         cache_key = None
         if method == "GET" and not self.headers.get("Cookie"):
-            cache_key = (target, caps["vw"], self.state.args.js)
+            cache_key = (target, caps["vw"], cfg.get("js"),
+                         cfg.get("image_level"), cfg.get("image_quality"),
+                         cfg.get("text_mode"), bool(cfg.get("strip_chrome")),
+                         cfg.get("ua_profile"), cfg.get("custom_ua"))
             cached = self.state.cache.get(cache_key)
             if cached is not None:
                 self.state.inc(cache_hits=1)
                 self._send_bytes(*cached)
                 return
 
+        dest = dest_for("", target)
+        referer = None
+        if cfg.get("referer_chain"):
+            referer = self.headers.get("Referer") or self.state.referers.get(target)
+        base_headers = profile_headers(cfg, referer=referer, dest=dest)
+        if HAS_BROTLI:
+            base_headers["Accept-Encoding"] = "gzip, deflate, br"
+
         try:
             req_hdrs = {
                 "Cookie": self.headers.get("Cookie", ""),
                 "Content-Type": self.headers.get("Content-Type", ""),
-                "Referer": self.headers.get("Referer", ""),
-                "User-Agent": USER_AGENT,
+                "Referer": referer or "",
             }
             status, hdrs, raw = fetch_upstream(
-                method, target, req_hdrs, req_body, self.state.ssl_ctx
+                method, target, req_hdrs, req_body, self.state.ssl_ctx,
+                timeout=cfg.get("upstream_timeout"),
+                max_bytes=cfg.get("upstream_max"),
+                base_headers=base_headers,
             )
+            # Bot walls often reject a single fingerprint: retry once with a
+            # different browser profile before giving up.
+            if (status in (403, 405, 429, 503) and cfg.get("retry_blocked")
+                    and method in ("GET", "HEAD")):
+                alt = profile_headers(cfg, referer=referer, dest=dest)
+                alt_name = ("firefox-desktop"
+                            if cfg.get("ua_profile") != "firefox-desktop"
+                            else "chrome-desktop")
+                alt["User-Agent"] = UA_PROFILES[alt_name]["ua"]
+                for k in ("sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform"):
+                    alt.pop(k, None)
+                status, hdrs, raw = fetch_upstream(
+                    method, target, req_hdrs, req_body, self.state.ssl_ctx,
+                    timeout=cfg.get("upstream_timeout"),
+                    max_bytes=cfg.get("upstream_max"),
+                    base_headers=alt,
+                )
+                self.state.inc(retries=1)
+                self.state.log("RETRY %s -> %s (%s)" % (status, target[:90], alt_name))
             self.state.inc(bytes_in=len(raw))
         except Exception as e:
+            self.state.inc(errors=1)
+            self.state.log("ERROR %s (%s)" % (target[:90], e))
             msg = f"<html><body><h1>Proxy Error</h1><p>{html_mod.escape(str(e))}</p></body></html>"
             self._send_bytes(502, [("Content-Type", "text/html; charset=utf-8")],
                              msg.encode("utf-8"))
@@ -836,34 +960,44 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
         out_hdrs = [(k, v) for k, v in hdrs if k.lower() != "content-type"]
 
         if ct_main.startswith("image/"):
-            adapted, new_ct = adapt_image(raw, ctype, caps)
+            adapted, new_ct = adapt_image(raw, ctype, caps, cfg)
             if adapted is None:
+                self.state.inc(bytes_out=len(raw))
                 self._send_bytes(415, [("Content-Type", "text/plain")], b"unsupported image")
                 return
             out_hdrs.append(("Content-Type", new_ct))
             out_body = adapted
+            self.state.inc(images=1, images_in=len(raw), images_out=len(out_body))
         elif ct_main in ("text/css",):
             cleaned = clean_css(decode_html_bytes(raw, ctype), caps["css_bytes_max"])
             out_hdrs.append(("Content-Type", "text/css; charset=utf-8"))
             out_body = cleaned.encode("utf-8")
         elif ("html" in ct_main or
               (ct_main == "" and raw.lstrip()[:1] == b"<")):
-            js_mode = self.state.args.js
+            js_mode = cfg.get("js")
             if method == "GET" and self.state.browser and (
                 js_mode == "always" or (js_mode == "auto" and looks_like_js_shell(raw))
             ):
                 try:
-                    raw = render_with_browser(self.state.browser, target)
+                    raw = render_with_browser(
+                        self.state.browser, target,
+                        timeout=cfg.get("js_timeout"),
+                        virtual_time=cfg.get("js_virtual_time"),
+                    )
                     ctype = "text/html; charset=utf-8"
                 except Exception:
                     pass
-            out_body = distill_html(raw, ctype, target, caps)
+            out_body = distill_html(raw, ctype, target, caps, cfg)
             out_hdrs.append(("Content-Type", "text/html; charset=utf-8"))
+            if cfg.get("referer_chain"):
+                self.state.referers.remember(target)
         else:
             out_hdrs.append(("Content-Type", ctype or "application/octet-stream"))
             out_body = raw[:caps["net_max"]]
 
         self.state.inc(bytes_out=len(out_body))
+        self.state.log("%s %s %d->%d %s" % (
+            method, status, len(raw), len(out_body), target[:100]))
         if cache_key is not None and status == 200 and not any(
             k.lower() == "set-cookie" for k, _ in out_hdrs
         ):
@@ -1011,7 +1145,8 @@ def selftest():
             tport = tls_origin.server_address[1]
 
         args = argparse.Namespace(port=0, discover_port=0, js="off", quiet=True)
-        state = ProxyState(args, make_ssl_context(insecure=True))
+        cfg = ProxyConfig({"js": "off", "quiet": True, "cache_mb": 8})
+        state = ProxyState(args, make_ssl_context(insecure=True), cfg)
 
         class BoundHandler(S2MProxyHandler):
             pass
@@ -1112,53 +1247,136 @@ def selftest():
     return 0
 
 
+class ProxyRunner:
+    """Start/stop lifecycle shared by the CLI and the GUI control panel."""
+
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.srv = None
+        self.thread = None
+        self.stop_ev = threading.Event()
+        self.state = None
+        self.discovery = None
+
+    def running(self):
+        return self.thread is not None and self.thread.is_alive()
+
+    def start(self):
+        if self.running():
+            return self
+        cfg = self.cfg
+        args = argparse.Namespace(
+            port=cfg.get("port"), discover_port=cfg.get("discover_port"),
+            js=cfg.get("js"), quiet=cfg.get("quiet"),
+        )
+        self.state = ProxyState(args, make_ssl_context(insecure=cfg.get("insecure")), cfg)
+        handler = type("BoundHandler", (S2MProxyHandler,), {"state": self.state})
+        ThreadingHTTPServer.allow_reuse_address = True
+        ThreadingHTTPServer.daemon_threads = True
+        self.srv = ThreadingHTTPServer((cfg.get("bind"), cfg.get("port")), handler)
+        self.stop_ev = threading.Event()
+        if cfg.get("discover_port") > 0:
+            self.discovery = start_discovery_server(
+                cfg.get("bind"), cfg.get("discover_port"),
+                cfg.get("port"), self.stop_ev)
+        self.thread = threading.Thread(target=self.srv.serve_forever, daemon=True)
+        self.thread.start()
+        return self
+
+    def stop(self):
+        self.stop_ev.set()
+        if self.srv is not None:
+            try:
+                self.srv.shutdown()
+            except Exception:
+                pass
+            try:
+                self.srv.server_close()
+            except Exception:
+                pass
+        self.srv = None
+        self.thread = None
+        return self
+
+
 def main():
     ap = argparse.ArgumentParser(description="S2M preconfigured PS2-adaptive proxy")
-    ap.add_argument("--bind", default="0.0.0.0", help="Listen IP (default: 0.0.0.0)")
-    ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="TCP proxy port (default: 8080)")
-    ap.add_argument("--discover-port", type=int, default=DEFAULT_DISCOVER_PORT,
+    ap.add_argument("--config", help="JSON settings file (same keys as the GUI panel)")
+    ap.add_argument("--bind", default=None, help="Listen IP (default: 0.0.0.0)")
+    ap.add_argument("--port", type=int, default=None, help="TCP proxy port (default: 8080)")
+    ap.add_argument("--discover-port", type=int, default=None,
                     help="UDP LAN auto-discovery port (default: 8081, 0 to disable)")
-    ap.add_argument("--js", choices=("off", "auto", "always"), default="off",
+    ap.add_argument("--js", choices=("off", "auto", "always"), default=None,
                     help="Headless browser JS rendering (default: off)")
-    ap.add_argument("--insecure", action="store_true",
+    ap.add_argument("--ua", choices=tuple(UA_PROFILES) + ("custom",), default=None,
+                    help="Browser profile used for upstream requests")
+    ap.add_argument("--image-level", choices=("off", "low", "medium", "high", "ultra"),
+                    default=None, help="Image compression level (default: medium)")
+    ap.add_argument("--text-mode", choices=("utf8", "latin1", "ascii"), default=None,
+                    help="Text normalisation for the PS2 renderer (default: latin1)")
+    ap.add_argument("--block", default=None, help="Comma-separated host substrings to block")
+    ap.add_argument("--strip-chrome", action="store_true", default=None,
+                    help="Drop nav/aside/footer elements")
+    ap.add_argument("--no-retry", action="store_true", default=False,
+                    help="Do not retry 403/429/503 with another browser profile")
+    ap.add_argument("--no-referer", action="store_true", default=False,
+                    help="Do not send a synthetic Referer chain")
+    ap.add_argument("--insecure", action="store_true", default=None,
                     help="Disable upstream TLS certificate verification")
-    ap.add_argument("--quiet", action="store_true", help="Suppress request logs")
+    ap.add_argument("--quiet", action="store_true", default=None, help="Suppress request logs")
     ap.add_argument("--selftest", action="store_true", help="Run built-in test suite")
     args = ap.parse_args()
 
     if args.selftest:
         return selftest()
 
-    state = ProxyState(args, make_ssl_context(insecure=args.insecure))
+    cfg = ProxyConfig()
+    if args.config:
+        import json
+        with open(args.config, "r", encoding="utf-8") as fh:
+            cfg.update(json.load(fh))
 
-    class BoundHandler(S2MProxyHandler):
-        pass
-    BoundHandler.state = state
+    overrides = {}
+    for key, arg in (("bind", "bind"), ("port", "port"),
+                     ("discover_port", "discover_port"), ("js", "js"),
+                     ("ua_profile", "ua"), ("image_level", "image_level"),
+                     ("text_mode", "text_mode"), ("block_hosts", "block"),
+                     ("insecure", "insecure"), ("quiet", "quiet")):
+        val = getattr(args, arg)
+        if val is not None:
+            overrides[key] = val
+    if args.strip_chrome:
+        overrides["strip_chrome"] = True
+    if args.no_retry:
+        overrides["retry_blocked"] = False
+    if args.no_referer:
+        overrides["referer_chain"] = False
+    cfg.update(overrides)
 
-    ThreadingHTTPServer.allow_reuse_address = True
-    srv = ThreadingHTTPServer((args.bind, args.port), BoundHandler)
-    stop_ev = threading.Event()
-    if args.discover_port > 0:
-        start_discovery_server(args.bind, args.discover_port, args.port, stop_ev)
+    runner = ProxyRunner(cfg).start()
+    state = runner.state
 
     ips = get_lan_ips()
-    print(f"S2M Smart Proxy ready on {args.bind}:{args.port} (UDP discovery :{args.discover_port})")
-    print(f"  Image resize (Pillow): {'yes' if HAS_PIL else 'no (stdlib pass-through)'}")
-    print(f"  JS mode: {args.js} ({state.browser or 'none'})")
+    print(f"S2M Smart Proxy ready on {cfg.get('bind')}:{cfg.get('port')} "
+          f"(UDP discovery :{cfg.get('discover_port')})")
+    print(f"  Image level: {cfg.get('image_level')} (Pillow: {'yes' if HAS_PIL else 'no'})")
+    print(f"  Browser profile: {cfg.get('ua_profile')}   Text: {cfg.get('text_mode')}")
+    print(f"  JS mode: {cfg.get('js')} ({state.browser or 'none'})")
     if ips:
         for ip in ips:
-            print(f"  LAN address for PS2: {ip}:{args.port}  (status: http://{ip}:{args.port}/)")
+            print(f"  LAN address for PS2: {ip}:{cfg.get('port')}  "
+                  f"(status: http://{ip}:{cfg.get('port')}/)")
     else:
-        print(f"  Local address: 127.0.0.1:{args.port}")
+        print(f"  Local address: 127.0.0.1:{cfg.get('port')}")
     print("  PS2 Browser default: Proxy=auto (auto-discovers LAN proxy automatically)")
+    print("  GUI panel: python3 proxy/s2m_proxy_gui.py")
     try:
-        srv.serve_forever()
+        while runner.running():
+            time.sleep(0.5)
     except KeyboardInterrupt:
         print("\nStopping S2M proxy...")
     finally:
-        stop_ev.set()
-        srv.shutdown()
-        srv.server_close()
+        runner.stop()
     return 0
 
 

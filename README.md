@@ -172,6 +172,18 @@ execution. It ships with a self-test:
 python3 proxy/s2m_proxy.py --selftest
 ```
 
+The proxy also ships a dependency-free control panel: a local web UI on
+`127.0.0.1:8090` to start and stop it, pick image compression levels, choose a
+browser fingerprint, tune the PS2 budgets, block hosts and run a connectivity
+diagnosis.
+
+```sh
+python3 proxy/s2m_proxy_gui.py       # or start_proxy_gui_linux.sh / .bat
+```
+
+It saves settings to `proxy/gui-settings.json` and restores factory defaults
+with one click. Details: [`docs/PROXY.md`](docs/PROXY.md).
+
 ## Building
 
 ### Host (Linux)

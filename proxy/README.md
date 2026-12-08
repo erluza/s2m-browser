@@ -1,11 +1,28 @@
-# S2M Smart Proxy
+# S2M Proxy
 
-Proxy HTTP/HTTPS preconfigurado para PlayStation 2 (Linux y Windows).
-Termina TLS en la PC, adapta HTML/CSS/imágenes a los límites de S2M y
-anuncia su IP en LAN por UDP (`8081`).
+Proxy HTTP/HTTPS adaptativo para PS2, sin dependencias.
 
-- Linux: `./start_proxy_linux.sh`
-- Windows: doble clic en `start_proxy_windows.bat`
-- Test: `python3 s2m_proxy.py --selftest`
+```sh
+# Panel (recomendado): abre una interfaz local en el navegador
+./start_proxy_gui_linux.sh          # Linux
+start_proxy_gui_windows.bat         # Windows
 
-Documentación completa: `../docs/PROXY.md`.
+# CLI
+python3 s2m_proxy.py --port 8080
+```
+
+- Panel en `http://127.0.0.1:8090`: iniciar/detener, IP para la PS2,
+  compresión de imágenes por niveles, sigilo anti-bot, límites de PS2,
+  texto Latin-1/emoji, caché y diagnóstico de red.
+- Proxy en `0.0.0.0:8080` (TCP) y descubrimiento UDP `8081`.
+- Ajustes en `gui-settings.json` (ignorado por git); «Restablecer de
+  fábrica» vuelve a los valores por defecto.
+
+Documentación completa: [`../docs/PROXY.md`](../docs/PROXY.md).
+
+Pruebas:
+
+```sh
+python3 s2m_proxy.py --selftest
+python3 s2m_proxy_gui.py --selftest
+```
