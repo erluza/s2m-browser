@@ -924,36 +924,6 @@ static S2M_Node *form_ancestor(S2M_Node *n)
     return NULL;
 }
 
-static int node_has_textarea(S2M_Node *n)
-{
-    S2M_Node *c;
-    if (n == NULL)
-        return 0;
-    if (n->type == S2M_NODE_ELEM && n->tag == S2M_TAG_TEXTAREA)
-        return 1;
-    for (c = n->first; c != NULL; c = c->next)
-        if (node_has_textarea(c))
-            return 1;
-    return 0;
-}
-
-static int ci_contains(const char *hay, const char *needle)
-{
-    size_t n;
-    if (hay == NULL || needle == NULL || *needle == 0)
-        return 0;
-    n = strlen(needle);
-    for (; *hay != 0; ++hay)
-        if (strncasecmp(hay, needle, n) == 0)
-            return 1;
-    return 0;
-}
-
-static int form_is_guestbook(S2M_Node *form)
-{
-    return ci_contains(s2m_attr_cstr(form, "action"), "guestbook");
-}
-
 static S2M_FormField *field_for_node(S2M_Node *n)
 {
     if (n == NULL || n->form_index <= 0 || n->form_index > g_doc.n_forms)
@@ -1211,12 +1181,9 @@ static void form_activate(int index)
         S2M_Node *form = form_ancestor(f->node);
         const char *method = form != NULL
                                  ? s2m_attr_cstr(form, "method") : NULL;
-        if (form == NULL) {
-            show_modal("Form demo",
-                       "This button has no form to submit.");
-            return;
-        }
-        if (f->button_type == 2) {
+        if (form == NULL || f->button_type == 2) {
+            /* No form (or type=button): nothing to submit without JavaScript.
+               Stay silent instead of blocking the page with a modal. */
             set_status("This button has no action");
             return;
         }
@@ -1224,18 +1191,8 @@ static void form_activate(int index)
             reset_form(form);
             return;
         }
-        if (form_is_guestbook(form)) {
-            submit_post_form(f, form);
-            return;
-        }
-        if (node_has_textarea(form)) {
-            show_modal("Form demo",
-                       "This demo does not send message forms.");
-            return;
-        }
         if (method != NULL && strcasecmp(method, "post") == 0) {
-            show_modal("Form demo",
-                       "This demo does not submit POST forms.");
+            submit_post_form(f, form);
             return;
         }
         submit_get_form(f, form);

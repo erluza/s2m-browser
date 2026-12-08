@@ -37,8 +37,8 @@ UC Browser or NetSurf. The same engine builds for Linux (UI preview, layout
 dump and PPM output) and for the console as a standalone ELF at 720x480, with
 a switchable 4:3 viewport.
 
-The current release is **0.6.2**. The Old Net guestbook sends a **real POST**;
-every other POST form stays in demo mode.
+The current release is **0.6.2**. GET forms navigate, POST forms submit for
+real, and buttons without a form do nothing instead of blocking the page.
 
 ## Contents
 
@@ -105,7 +105,13 @@ runtime and draws through gsKit.
 
 - HTML5 parser built on **Hubbub** (MIT, from NetSurf), with a fallback to the
   legacy parser.
-- **libcss** for `<style>` and `<link rel="stylesheet">`.
+- **libcss** for `<style>` and `<link rel="stylesheet">`, including cascade,
+  specificity, inheritance and unit conversion (`px`, `em`, `rem`, `%`, `pt`).
+- HTML5 semantic blocks (`header`, `nav`, `main`, `section`, `article`, `aside`,
+  `footer`, `figure`) participate in layout, with CSS margins, padding,
+  `max-width` centring, block backgrounds and top/bottom borders.
+- Images honour the `width`/`height` attributes, so logos and thumbnails keep
+  their intended size.
 - Paragraphs, headings, lists, tables, `pre`, `blockquote`, links, forms,
   images and entities.
 - PNG/JPEG/GIF/BMP images with alpha and scaling (`stb_image`).
@@ -165,8 +171,11 @@ runtime and draws through gsKit.
 ### JavaScript via proxy
 
 `proxy/s2m_proxy.py` uses headless Chromium (`--dump-dom`) to run JavaScript,
-strip `<script>` tags and return the final DOM. Assets pass through without
-execution. It ships with a self-test:
+strip `<script>` tags and return the final DOM. The default mode is `auto`: it
+renders with Chromium when the page looks script-generated (empty SPA root,
+hydration markers, or little visible text), so sites that build their content
+at runtime work. Assets pass through without execution. It ships with a
+self-test:
 
 ```sh
 python3 proxy/s2m_proxy.py --selftest
@@ -301,7 +310,7 @@ memory.
 | Left stick | Move the virtual cursor; Cross = left click |
 | Right stick | Mouse wheel: scroll up/down |
 | Tab / R3 | Next form field; Shift+Tab / L3 previous |
-| Enter / Cross on a button | GET: navigate; guestbook: real POST; other POST/message: demo modal |
+| Enter / Cross on a button | GET: navigate; POST: submit; button without a form: no action |
 
 ## Architecture
 
@@ -339,15 +348,17 @@ memory.
   emoji; other code points show as `?`. No web fonts or CJK.
 - **HTML5:** Hubbub builds the tree; there are no scripts or DOM sandbox.
   20,000 nodes per page.
-- **Forms:** GET forms are sent as a URL. The guestbook sends a real POST;
-  other POST forms and forms with a textarea stay in demo mode. No file upload
-  or field validation.
+- **Forms:** GET forms are sent as a URL and POST forms are submitted with
+  `application/x-www-form-urlencoded`. There is no file upload or field
+  validation. Buttons without a form (or `type=button`) do nothing because
+  there is no JavaScript engine.
 - **Backgrounds:** only `body background` and table colors; no general CSS
   `background-image` or gradients.
-- **CSS:** libcss resolves selectors and cascade, but layout only maps color,
-  typography, alignment, whitespace, `display:none` and `visibility`. Margins,
-  padding, borders, backgrounds, floats, flex/grid and positioning are not
-  applied yet. `@import` is not followed.
+- **CSS:** libcss resolves selectors, cascade, specificity and inheritance.
+  Layout applies colour, typography, alignment, whitespace, `display`,
+  `visibility`, margins, padding, `max-width`, block backgrounds and top/bottom
+  borders. Floats, flex/grid placement, positioning, `gap`, shadows, rounded
+  corners and `@import` are not applied yet.
 - **Cookies:** session jar in RAM, without `HttpOnly`, `Secure` or `SameSite`.
 - **Tabs:** maximum four, cached in RAM; they are not restored on restart.
 - **4:3:** this is a 640 px viewport centered in the 480p output, not a GS mode

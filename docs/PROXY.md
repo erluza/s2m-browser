@@ -65,8 +65,8 @@ Al abrir el panel:
   `Options`. `Proxy mode = Auto (HTTPS Proxy)` es el valor recomendado.
 - **Compresión de imágenes:** `Sin compresión`, `Baja`, `Media` (default),
   `Alta`, `Máxima`.
-- **JavaScript:** `Desactivado` (rápido), `Automático` (solo si la página
-  parece una SPA vacía), `Siempre` (lento, más compatible).
+- **JavaScript:** `Automático` (default; usa Chromium solo si la página
+  parece generada por script), `Desactivado` (rápido) o `Siempre`.
 - **Texto para la PS2:** `Latín-1 + emoji` (default), `ASCII simple` o
   `UTF-8 sin cambios`.
 - **Tráfico:** peticiones, KB ahorrados, imágenes adaptadas, aciertos de
@@ -188,7 +188,7 @@ el problema es el IP o el firewall, no los headers.
 
 | Opción | Default | Efecto |
 |---|---|---|
-| Modo | `Desactivado` | `auto` detecta SPAs vacías |
+| Modo | `Automático` | `auto` detecta SPAs y páginas con poco texto visible |
 | Ruta del navegador | automático | Chromium, Chrome o Edge |
 | Timeout | `25` s | Corte del render headless |
 | Virtual time | `5000` ms | Tiempo simulado de la página |
@@ -237,6 +237,24 @@ python3 proxy/s2m_proxy_gui.py --selftest
 El primero prueba HTTP, TLS HTTPS, POST, cookies/redirect, destilado,
 imágenes y UDP. El segundo prueba el panel, guardar ajustes, arrancar y
 parar el proxy, entidades de emoji y el reset de fábrica.
+
+## Compatibilidad con sitios modernos
+
+El proxy aplica transformaciones generales antes de entregar la página:
+
+- **Variables CSS (`var(--x)`)** se resuelven en el servidor. Si el sitio
+  define un esquema oscuro (`prefers-color-scheme: dark`), esos valores ganan,
+  porque el navegador de la PS2 usa una interfaz oscura.
+- **Emoji sin soporte** en la fuente de la PS2 se convierten en etiquetas
+  cortas (`🗺️` → `[mapa]`, `📲` → `[app]`, `📍` → `(o)`); los 76 emoji que
+  S2M dibuja se envían como entidades.
+- **JavaScript:** en modo `auto` el proxy lanza Chromium cuando el HTML
+  inicial parece un esqueleto (raíz `#app`/`#root`, marcadores de hidratación
+  o menos de 1200 caracteres de texto visible) y devuelve el DOM final. Así
+  funcionan listas y tarjetas que se pintan por `fetch()`.
+- **URLs UTF-8** se percent-encodean antes de hablar con el servidor, así
+  `wiki/Tagma_(biología)` no rompe la petición.
+- **Texto** se normaliza a Latin-1 + emoji para el render de la PS2.
 
 ## Problemas frecuentes
 

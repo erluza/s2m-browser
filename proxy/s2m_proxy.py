@@ -67,7 +67,7 @@ except Exception:
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from s2m_config import (  # noqa: E402
     DEFAULTS, ProxyConfig, RefererStore, UA_PROFILES,
-    profile_headers, dest_for, normalize_html_text,
+    profile_headers, dest_for, normalize_html_text, expand_css_vars,
 )
 
 DEFAULT_PORT = DEFAULTS["port"]
@@ -199,6 +199,7 @@ def clean_css(css_text: str, max_bytes: int) -> str:
     out = re.sub(r"@keyframes\s+[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}",
                  "", out, flags=re.I | re.S)
     out = re.sub(r"url\(\s*['\"]?data:[^)]+\)", "none", out, flags=re.I)
+    out = expand_css_vars(out)
     out = re.sub(r"\s+", " ", out).strip()
     if len(out.encode("utf-8", "replace")) > max_bytes:
         out = out.encode("utf-8", "replace")[:max_bytes].decode("utf-8", "ignore")
@@ -485,14 +486,28 @@ def distill_html(raw: bytes, content_type: str, base_url: str, caps: dict,
 
 
 def looks_like_js_shell(html_bytes: bytes) -> bool:
-    if len(html_bytes) > 65536:
+    """Heuristic: is the useful content produced by JavaScript at runtime?
+
+    Covers empty SPA roots, hydration markers and small scripted pages whose
+    visible text is too short to be the final document (lists, cards, search
+    results rendered by fetch()).
+    """
+    if len(html_bytes) > 256 * 1024:
         return False
     s = html_bytes.decode("utf-8", "ignore").lower()
-    stripped = re.sub(r"<[^>]+>", " ", s)
+    if "<script" not in s:
+        return False
+    stripped = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", s, flags=re.S)
+    stripped = re.sub(r"<[^>]+>", " ", stripped)
     stripped = re.sub(r"\s+", " ", stripped).strip()
     has_root = ('id="root"' in s or "id='root'" in s or
-                'id="app"' in s or "id='app'" in s or "__next" in s)
-    return has_root and len(stripped) < 160
+                'id="app"' in s or "id='app'" in s or "__next" in s or
+                "data-reactroot" in s or "ng-app" in s or "svelte-" in s)
+    if has_root and len(stripped) < 400:
+        return True
+    if len(stripped) < 1200:
+        return True
+    return False
 
 
 def render_with_browser(browser_bin: str, url: str, timeout: int = 25,
@@ -713,16 +728,36 @@ def decompress_body(raw: bytes, encoding: str) -> bytes:
     return raw
 
 
+def _decode_mojibake(text):
+    """Undo latin-1/UTF-8 double decoding from the client request line."""
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
+
+
+def _quote_target(path, query=""):
+    """Percent-encode a request target so http.client never sees raw UTF-8."""
+    safe_path = "/%:@!$&'()*+,;=~[]-._"
+    safe_query = "=&%:@!$'()*+,;~[]-._"
+    out = urllib.parse.quote(_decode_mojibake(path or "/"), safe=safe_path)
+    if query:
+        out += "?" + urllib.parse.quote(_decode_mojibake(query), safe=safe_query)
+    return out
+
+
 def fetch_upstream(method: str, url: str, req_headers: dict, req_body: bytes,
                    ssl_ctx, timeout: int = 20, max_bytes: int = 6 * 1024 * 1024,
                    base_headers=None):
     u = urllib.parse.urlsplit(url)
     scheme = u.scheme.lower()
     host = u.hostname or ""
+    try:
+        host = host.encode("idna").decode("ascii")
+    except Exception:
+        pass
     port = u.port or (443 if scheme == "https" else 80)
-    path = u.path or "/"
-    if u.query:
-        path = f"{path}?{u.query}"
+    path = _quote_target(u.path or "/", u.query)
 
     if scheme == "https":
         conn = http.client.HTTPSConnection(host, port, timeout=timeout, context=ssl_ctx)
@@ -731,10 +766,13 @@ def fetch_upstream(method: str, url: str, req_headers: dict, req_body: bytes,
     else:
         raise ValueError(f"Unsupported scheme: {scheme}")
 
+    default_port = 443 if scheme == "https" else 80
+    host_hdr = host if port == default_port else "%s:%d" % (host, port)
+
     out_headers = dict(base_headers or profile_headers(
         ProxyConfig(), referer=req_headers.get("Referer") or None,
         dest=dest_for(req_headers.get("Content-Type", ""), url)))
-    out_headers["Host"] = u.netloc
+    out_headers["Host"] = host_hdr
     for k in ("Cookie", "Content-Type", "Referer", "Origin"):
         if req_headers.get(k):
             out_headers[k] = req_headers[k]

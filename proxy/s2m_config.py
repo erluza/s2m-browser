@@ -54,7 +54,7 @@ DEFAULTS = {
     "block_hosts": "",
 
     # JavaScript
-    "js": "off",               # off | auto | always
+    "js": "auto",              # off | auto | always
     "browser_path": "",
     "js_timeout": 25,
     "js_virtual_time": 5000,
@@ -179,6 +179,19 @@ TEXT_MAP = {
     0x203A: ">", 0x20AC: "EUR", 0x2122: "(TM)", 0x2190: "<-", 0x2192: "->",
     0x2191: "^", 0x2193: "v", 0x2212: "-", 0x00B7: "*", 0x2500: "-",
     0x2502: "|", 0x25CF: "*", 0x2605: "*", 0x2606: "*",
+}
+
+
+# Common UI pictographs mapped to short ASCII labels. Sites use them as
+# icons; showing a readable label beats dropping the character or a "?".
+EMOJI_TEXT = {
+    0x1F5FA: "[mapa]", 0x1F5F3: "[mapa]", 0x1F4CD: "(o)", 0x1F4CC: "[pin]",
+    0x1F4F2: "[app]", 0x1F4F1: "[tel]", 0x1F4DE: "[tel]", 0x1F68F: "[bus]",
+    0x1F68C: "[bus]", 0x1F697: "[auto]", 0x1F6A9: "[!]", 0x2709: "@",
+    0x1F4E7: "@", 0x1F4E2: "[aviso]", 0x1F50D: "[?]", 0x1F4C5: "[fecha]",
+    0x1F4C4: "[doc]", 0x1F4C1: "[dir]", 0x1F517: "[link]", 0x26A0: "!",
+    0x2139: "i", 0x2714: "v", 0x2716: "x", 0x1F4B0: "$", 0x1F512: "[lock]",
+    0x1F513: "[open]", 0x1F6E0: "[tools]", 0x23F1: "[tiempo]", 0x1F552: "[hora]",
 }
 
 
@@ -421,6 +434,78 @@ class RefererStore:
 # ---------------------------------------------------------------------------
 
 _TAG_SPLIT = re.compile(r"(<[^>]*>)")
+_NUM_ENTITY = re.compile(r"&#(x?[0-9A-Fa-f]+);")
+_CUSTOM_PROP = re.compile(r"(--[\w-]+)\s*:\s*([^;{}]+);?")
+_VAR_USE = re.compile(r"var\(\s*(--[\w-]+)\s*(?:,\s*([^)]*))?\)")
+_MEDIA_DARK = re.compile(r"@media([^{]*prefers-color-scheme\s*:\s*dark[^{]*)\{", re.I)
+
+
+def _block_end(css, start):
+    depth = 1
+    i = start
+    while i < len(css) and depth:
+        if css[i] == "{":
+            depth += 1
+        elif css[i] == "}":
+            depth -= 1
+        i += 1
+    return i - 1
+
+
+def _collect_vars(body):
+    out = {}
+    for m in _CUSTOM_PROP.finditer(body):
+        out[m.group(1)] = m.group(2).strip()
+    return out
+
+
+def expand_css_vars(css):
+    """Inline CSS custom properties (var(--x)) for engines without support.
+
+    When the page defines a dark scheme, those values win: the PS2 browser
+    runs a dark UI, so light-theme colours would leave dark text on a dark
+    background.
+    """
+    if not css or "--" not in css:
+        return css
+    values = _collect_vars(css)
+    if not values:
+        return css
+
+    for m in _MEDIA_DARK.finditer(css):
+        end = _block_end(css, m.end())
+        if end > m.end():
+            values.update(_collect_vars(css[m.end():end]))
+
+    def repl(match):
+        return values.get(match.group(1), (match.group(2) or "").strip())
+
+    for _ in range(10):
+        updated = _VAR_USE.sub(repl, css)
+        if updated == css:
+            break
+        css = updated
+    return css
+
+
+def _entity_ok(match):
+    token = match.group(1)
+    try:
+        cp = int(token[1:], 16) if token.lower().startswith("x") else int(token)
+    except ValueError:
+        return match.group(0)
+    if cp in S2M_EMOJI:
+        return match.group(0)
+    if cp in EMOJI_TEXT:
+        return EMOJI_TEXT[cp]
+    if _is_pictograph(cp):
+        return ""
+    return match.group(0)
+
+
+def _is_pictograph(cp):
+    return (0x1F000 <= cp <= 0x1FAFF or 0x2600 <= cp <= 0x27BF or
+            0x2B00 <= cp <= 0x2BFF or 0xFE00 <= cp <= 0xFE0F)
 
 
 def _normalise_chunk(text, mode, emoji_entities):
@@ -433,9 +518,12 @@ def _normalise_chunk(text, mode, emoji_entities):
         if emoji_entities and cp in S2M_EMOJI:
             out.append("&#%d;" % cp)
             continue
-        mapped = TEXT_MAP.get(cp)
+        mapped = TEXT_MAP.get(cp) or EMOJI_TEXT.get(cp)
         if mapped is not None:
             out.append(mapped)
+            continue
+        if _is_pictograph(cp):
+            # The PS2 font cannot draw it; dropping it is cleaner than "?".
             continue
         if cp == 0x00A0:
             out.append(" ")
@@ -449,7 +537,7 @@ def _normalise_chunk(text, mode, emoji_entities):
             if len(folded) == 1 and ord(folded) <= 0xFF:
                 out.append(folded)
                 continue
-            out.append("?" if mode == "ascii" else "?")
+            out.append("?")
             continue
         out.append(ch)
     return "".join(out)
@@ -466,5 +554,6 @@ def normalize_html_text(html, cfg):
     emoji = bool(cfg.get("emoji_entities")) if cfg else False
     for i in range(0, len(parts), 2):  # even indexes are text
         if parts[i]:
-            parts[i] = _normalise_chunk(parts[i], mode, emoji)
+            chunk = _NUM_ENTITY.sub(_entity_ok, parts[i])
+            parts[i] = _normalise_chunk(chunk, mode, emoji)
     return "".join(parts)

@@ -112,9 +112,9 @@ no hay `free` por nodo. Las imágenes también viven en la arena.
   sincronizan cada frame y se dibujan en `render.c`; Tab/R3/L3 recorren.
 - Submit: los formularios GET se convierten en una URL con todos los
   controles exitosos (incluidos hidden y el botón activado) y navegan
-  con `s2m_url_join`. El guestbook hace POST real con
-  `application/x-www-form-urlencoded` (`s2m_ps2_http_post`). El resto de
-  POST y los formularios con textarea quedan en modo demo.
+  con `s2m_url_join`. Los formularios POST envían el cuerpo con
+  `application/x-www-form-urlencoded` (`s2m_ps2_http_post`). Los botones
+  sin formulario o `type=button` no hacen nada (no hay JavaScript).
 - Reset restaura los valores iniciales; los radios se agrupan por
   nombre y formulario; el select conserva la opción `selected` y cicla.
 - Los enlaces de imagen emiten un `S2M_Link` con el tamaño de la imagen;

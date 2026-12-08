@@ -79,15 +79,26 @@ typedef enum {
 typedef struct S2M_Style {
     uint32_t color;      /* 0xRRGGBB */
     uint32_t bg;         /* 0xRRGGBB */
+    int16_t margin_t, margin_b, margin_l, margin_r;   /* px */
+    int16_t pad_t, pad_b, pad_l, pad_r;               /* px */
+    int16_t max_width;   /* px, 0 = none */
+    uint32_t border_t_color, border_b_color;
+    int16_t border_t, border_b;   /* px */
+    uint8_t border_t_set, border_b_set;
     uint8_t bold;
     uint8_t italic;
     uint8_t underline;
     uint8_t pre;
     uint8_t display_none;
+    uint8_t display_block;
     uint8_t scale;       /* 1 or 2 */
     uint8_t align;       /* 0 left, 1 center, 2 right */
     uint8_t bg_set;
     uint8_t on_light;    /* text drawn over a light box */
+    uint8_t margin_t_set, margin_b_set, margin_l_set, margin_r_set;
+    uint8_t pad_t_set, pad_b_set, pad_l_set, pad_r_set;
+    uint8_t max_width_set;
+    uint8_t margin_l_auto, margin_r_auto;
 } S2M_Style;
 
 typedef struct S2M_Attr {

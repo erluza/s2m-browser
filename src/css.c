@@ -596,56 +596,221 @@ static void info_free(S2M_Node *n)
     n->css_priv = NULL;
 }
 
+static int g_viewport_w = 640;
+
+static int unit_px(css_fixed len, css_unit unit, int base_px, int vw)
+{
+    float v = FIXTOFLT(len);
+    switch (unit) {
+    case CSS_UNIT_PX: return (int)(v + 0.5f);
+    case CSS_UNIT_EM:
+    case CSS_UNIT_REM:
+    case CSS_UNIT_LH: return (int)(v * (float)base_px + 0.5f);
+    case CSS_UNIT_EX:
+    case CSS_UNIT_CH: return (int)(v * (float)base_px * 0.5f + 0.5f);
+    case CSS_UNIT_PT: return (int)(v * 96.0f / 72.0f + 0.5f);
+    case CSS_UNIT_PC: return (int)(v * 16.0f + 0.5f);
+    case CSS_UNIT_IN: return (int)(v * 96.0f + 0.5f);
+    case CSS_UNIT_CM: return (int)(v * 96.0f / 2.54f + 0.5f);
+    case CSS_UNIT_MM: return (int)(v * 96.0f / 25.4f + 0.5f);
+    case CSS_UNIT_Q:  return (int)(v * 96.0f / 101.6f + 0.5f);
+    case CSS_UNIT_PCT: return (int)(v * (float)vw / 100.0f + 0.5f);
+    case CSS_UNIT_VW: return (int)(v * (float)vw / 100.0f + 0.5f);
+    default: return (int)(v + 0.5f);
+    }
+}
+
+static int clamp_px(int v, int lo, int hi)
+{
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+static int border_px(const css_computed_style *st, int top, int base)
+{
+    css_fixed len;
+    css_unit unit;
+    uint8_t v = top ? css_computed_border_top_width(st, &len, &unit)
+                    : css_computed_border_bottom_width(st, &len, &unit);
+    if (v == CSS_BORDER_WIDTH_WIDTH)
+        return unit_px(len, unit, base, g_viewport_w);
+    if (v == CSS_BORDER_WIDTH_THIN) return 1;
+    if (v == CSS_BORDER_WIDTH_MEDIUM) return 3;
+    if (v == CSS_BORDER_WIDTH_THICK) return 5;
+    return 0;
+}
+
+static void apply_box(S2M_Style *s, const css_computed_style *st, int base)
+{
+    css_fixed len;
+    css_unit unit;
+    css_color color;
+    uint8_t v;
+
+    v = css_computed_margin_top(st, &len, &unit);
+    if (v == CSS_MARGIN_SET) {
+        s->margin_t = (int16_t)clamp_px(unit_px(len, unit, base, g_viewport_w), 0, 240);
+        s->margin_t_set = 1;
+    }
+    v = css_computed_margin_bottom(st, &len, &unit);
+    if (v == CSS_MARGIN_SET) {
+        s->margin_b = (int16_t)clamp_px(unit_px(len, unit, base, g_viewport_w), 0, 240);
+        s->margin_b_set = 1;
+    }
+    v = css_computed_margin_left(st, &len, &unit);
+    if (v == CSS_MARGIN_AUTO) {
+        s->margin_l_auto = 1;
+    } else if (v == CSS_MARGIN_SET) {
+        s->margin_l = (int16_t)clamp_px(unit_px(len, unit, base, g_viewport_w), 0, 240);
+        s->margin_l_set = 1;
+    }
+    v = css_computed_margin_right(st, &len, &unit);
+    if (v == CSS_MARGIN_AUTO) {
+        s->margin_r_auto = 1;
+    } else if (v == CSS_MARGIN_SET) {
+        s->margin_r = (int16_t)clamp_px(unit_px(len, unit, base, g_viewport_w), 0, 240);
+        s->margin_r_set = 1;
+    }
+
+    v = css_computed_padding_top(st, &len, &unit);
+    if (v == CSS_PADDING_SET) {
+        s->pad_t = (int16_t)clamp_px(unit_px(len, unit, base, g_viewport_w), 0, 240);
+        s->pad_t_set = 1;
+    }
+    v = css_computed_padding_bottom(st, &len, &unit);
+    if (v == CSS_PADDING_SET) {
+        s->pad_b = (int16_t)clamp_px(unit_px(len, unit, base, g_viewport_w), 0, 240);
+        s->pad_b_set = 1;
+    }
+    v = css_computed_padding_left(st, &len, &unit);
+    if (v == CSS_PADDING_SET) {
+        s->pad_l = (int16_t)clamp_px(unit_px(len, unit, base, g_viewport_w), 0, 240);
+        s->pad_l_set = 1;
+    }
+    v = css_computed_padding_right(st, &len, &unit);
+    if (v == CSS_PADDING_SET) {
+        s->pad_r = (int16_t)clamp_px(unit_px(len, unit, base, g_viewport_w), 0, 240);
+        s->pad_r_set = 1;
+    }
+
+    v = css_computed_max_width(st, &len, &unit);
+    if (v == CSS_MAX_WIDTH_SET) {
+        int px = unit_px(len, unit, base, g_viewport_w);
+        if (px > 0 && px < 4096) {
+            s->max_width = (int16_t)px;
+            s->max_width_set = 1;
+        }
+    }
+
+    v = css_computed_border_bottom_style(st);
+    if (v != CSS_BORDER_STYLE_NONE && v != CSS_BORDER_STYLE_HIDDEN &&
+        v != CSS_BORDER_STYLE_INHERIT) {
+        int px = border_px(st, 0, base);
+        if (px > 0) {
+            s->border_b = (int16_t)clamp_px(px, 1, 8);
+            s->border_b_set = 1;
+            if (css_computed_border_bottom_color(st, &color) ==
+                CSS_BORDER_COLOR_COLOR)
+                s->border_b_color = color & 0xFFFFFFu;
+            else
+                s->border_b_color = 0x888888u;
+        }
+    }
+    v = css_computed_border_top_style(st);
+    if (v != CSS_BORDER_STYLE_NONE && v != CSS_BORDER_STYLE_HIDDEN &&
+        v != CSS_BORDER_STYLE_INHERIT) {
+        int px = border_px(st, 1, base);
+        if (px > 0) {
+            s->border_t = (int16_t)clamp_px(px, 1, 8);
+            s->border_t_set = 1;
+            if (css_computed_border_top_color(st, &color) ==
+                CSS_BORDER_COLOR_COLOR)
+                s->border_t_color = color & 0xFFFFFFu;
+            else
+                s->border_t_color = 0x888888u;
+        }
+    }
+}
+
 static void apply_computed(S2M_Node *n, const css_computed_style *st)
 {
     S2M_Style *s = &n->style;
+    const S2M_Style *ps = NULL;
     css_color color;
     css_fixed len;
     css_unit unit;
     uint8_t v;
+    int font_px = 16;
+
+    if (n->parent != NULL && n->parent->type == S2M_NODE_ELEM)
+        ps = &n->parent->style;
+    if (ps != NULL) {
+        s->color = ps->color;
+        s->bold = ps->bold;
+        s->italic = ps->italic;
+        s->underline = ps->underline;
+        s->pre = ps->pre;
+        s->scale = ps->scale;
+        s->align = ps->align;
+    }
 
     if (css_computed_color(st, &color) == CSS_COLOR_COLOR)
         s->color = color & 0xFFFFFFu;
 
-    if (css_computed_background_color(st, &color) == CSS_BACKGROUND_COLOR_COLOR) {
+    if (css_computed_background_color(st, &color) == CSS_BACKGROUND_COLOR_COLOR &&
+        (color >> 24) != 0) {
         s->bg = color & 0xFFFFFFu;
         s->bg_set = 1;
     }
 
-    if (css_computed_font_size(st, &len, &unit) == CSS_FONT_SIZE_DIMENSION &&
-        unit == CSS_UNIT_PX) {
-        int px = FIXTOINT(len);
-        s->scale = px >= 19 ? 2 : 1;
+    if (css_computed_font_size(st, &len, &unit) == CSS_FONT_SIZE_DIMENSION) {
+        font_px = clamp_px(unit_px(len, unit, 16, g_viewport_w), 8, 64);
+        s->scale = font_px >= 19 ? 2 : 1;
     }
 
+    apply_box(s, st, font_px);
+
     v = css_computed_font_weight(st);
-    s->bold = (v == CSS_FONT_WEIGHT_BOLD || v == CSS_FONT_WEIGHT_BOLDER ||
-               v >= CSS_FONT_WEIGHT_600);
+    if (v != CSS_FONT_WEIGHT_INHERIT)
+        s->bold = (v == CSS_FONT_WEIGHT_BOLD || v == CSS_FONT_WEIGHT_BOLDER ||
+                   v >= CSS_FONT_WEIGHT_600);
 
     v = css_computed_font_style(st);
-    s->italic = (v == CSS_FONT_STYLE_ITALIC || v == CSS_FONT_STYLE_OBLIQUE);
+    if (v != CSS_FONT_STYLE_INHERIT)
+        s->italic = (v == CSS_FONT_STYLE_ITALIC || v == CSS_FONT_STYLE_OBLIQUE);
 
     v = css_computed_text_decoration(st);
-    s->underline = (v & CSS_TEXT_DECORATION_UNDERLINE) != 0;
+    if (v != CSS_TEXT_DECORATION_INHERIT)
+        s->underline = (v & CSS_TEXT_DECORATION_UNDERLINE) != 0;
 
     v = css_computed_text_align(st);
-    if (v == CSS_TEXT_ALIGN_CENTER || v == CSS_TEXT_ALIGN_LIBCSS_CENTER)
-        s->align = 1;
-    else if (v == CSS_TEXT_ALIGN_RIGHT)
-        s->align = 2;
-    else if (v == CSS_TEXT_ALIGN_LEFT || v == CSS_TEXT_ALIGN_LIBCSS_LEFT)
-        s->align = 0;
+    if (v != CSS_TEXT_ALIGN_INHERIT) {
+        if (v == CSS_TEXT_ALIGN_CENTER || v == CSS_TEXT_ALIGN_LIBCSS_CENTER)
+            s->align = 1;
+        else if (v == CSS_TEXT_ALIGN_RIGHT)
+            s->align = 2;
+        else if (v == CSS_TEXT_ALIGN_LEFT || v == CSS_TEXT_ALIGN_LIBCSS_LEFT)
+            s->align = 0;
+    }
 
     v = css_computed_white_space(st);
-    s->pre = (v == CSS_WHITE_SPACE_PRE || v == CSS_WHITE_SPACE_PRE_WRAP ||
-              v == CSS_WHITE_SPACE_PRE_LINE);
+    if (v != CSS_WHITE_SPACE_INHERIT)
+        s->pre = (v == CSS_WHITE_SPACE_PRE || v == CSS_WHITE_SPACE_PRE_WRAP ||
+                  v == CSS_WHITE_SPACE_PRE_LINE);
 
     v = css_computed_display(st, n->parent == NULL ||
                                    n->parent->type == S2M_NODE_DOC);
     s->display_none = (v == CSS_DISPLAY_NONE);
+    s->display_block = (v == CSS_DISPLAY_BLOCK ||
+                        v == CSS_DISPLAY_LIST_ITEM ||
+                        v == CSS_DISPLAY_TABLE ||
+                        v == CSS_DISPLAY_FLEX ||
+                        v == CSS_DISPLAY_GRID);
 
     v = css_computed_visibility(st);
-    if (v == CSS_VISIBILITY_HIDDEN || v == CSS_VISIBILITY_COLLAPSE)
+    if (v != CSS_VISIBILITY_INHERIT &&
+        (v == CSS_VISIBILITY_HIDDEN || v == CSS_VISIBILITY_COLLAPSE))
         s->display_none = 1;
 }
 
@@ -653,26 +818,28 @@ static void style_tree(CssCtx *c, css_select_ctx *ctx, const css_unit_ctx *unit,
                        const css_media *media, S2M_Node *n)
 {
     S2M_Node *child;
+    css_select_results *res = NULL;
     if (n == NULL)
         return;
     if (n->type == S2M_NODE_ELEM) {
-        css_select_results *res = NULL;
         css_error err = css_select_style(ctx, n, unit, media, NULL, &kHandler,
                                         c, &res);
         if (err == CSS_OK && res != NULL &&
             res->styles[CSS_PSEUDO_ELEMENT_NONE] != NULL) {
             apply_computed(n, res->styles[CSS_PSEUDO_ELEMENT_NONE]);
         }
-        if (res != NULL)
-            css_select_results_destroy(res);
         s2m_apply_presentational(n);
     }
+    /* Recurse while the parent's computed style is still alive: libcss
+       resolves inheritance through the parent's node data. */
     for (child = n->first; child != NULL; child = child->next) {
         if (child->type == S2M_NODE_TEXT)
             child->style = n->style;
         else
             style_tree(c, ctx, unit, media, child);
     }
+    if (res != NULL)
+        css_select_results_destroy(res);
 }
 
 static int ci_contains(const char *hay, const char *needle)
@@ -874,6 +1041,7 @@ int s2m_css_apply(S2M_Document *doc, int width, S2M_CssLoader loader,
 
     memset(&unit, 0, sizeof(unit));
     unit.viewport_width = INTTOFIX(width);
+    g_viewport_w = width > 0 ? width : 640;
     unit.viewport_height = INTTOFIX(480);
     unit.font_size_default = INTTOFIX(16);
     unit.font_size_minimum = INTTOFIX(8);
