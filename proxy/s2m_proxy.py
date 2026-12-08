@@ -42,6 +42,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import base64
 import json
+import hashlib
 
 try:
     import io
@@ -736,8 +737,10 @@ def build_actions_html(actions, fields, base, url, history=None):
     return "".join(out)
 
 
-def inject_actions(html, actions, fields, base, url, history=None):
+def inject_actions(html, actions, fields, base, url, history=None, cfg=None):
     extra = build_actions_html(actions, fields, base, url, history)
+    if extra and cfg is not None:
+        extra = normalize_html_text(extra, cfg)
     if not extra:
         return html
     if isinstance(html, bytes):
@@ -760,6 +763,7 @@ class ProxyState:
             ttl_sec=self.cfg.get("cache_ttl"),
         )
         self.referers = RefererStore()
+        self.icons = {}
         self.logs = collections.deque(maxlen=max(20, self.cfg.get("log_lines")))
         self.lock = threading.Lock()
         self.stats = {
@@ -815,7 +819,7 @@ class ProxyState:
             "out[k]=e.value;}return out;})()") or {}
         return actions, fields
 
-    def js_render(self, url):
+    def js_render(self, url, base=""):
         with self.cdp_lock:
             cdp = self._ensure_cdp()
             if cdp is None:
@@ -823,7 +827,10 @@ class ProxyState:
             try:
                 cdp.navigate(url, wait=2.5)
                 cdp.prune()
+                cdp.inject_styles()
+                icons = cdp.rasterize_icons(base) if base else []
                 html = cdp.html()
+                html = self._store_icons(html, icons, base)
                 final = cdp.url() or url
                 actions, fields = self._collect(cdp)
             except Exception as e:
@@ -837,7 +844,7 @@ class ProxyState:
         self.inc(js_pages=1, actions=len(actions))
         return html, final, actions, fields
 
-    def js_click(self, url, index, fields, text=None, history=None):
+    def js_click(self, url, index, fields, text=None, history=None, base=""):
         with self.cdp_lock:
             cdp = self._ensure_cdp()
             if cdp is None:
@@ -856,7 +863,10 @@ class ProxyState:
                 if final != url:
                     cdp.navigate(final, wait=3.0)
                 cdp.prune()
+                cdp.inject_styles()
+                icons = cdp.rasterize_icons(base) if base else []
                 html = cdp.html()
+                html = self._store_icons(html, icons, base)
                 final = cdp.url() or final
                 actions, page_fields = self._collect(cdp)
             except Exception as e:
@@ -864,6 +874,24 @@ class ProxyState:
                 return None
         self.inc(js_pages=1, actions=len(actions))
         return html, final, actions, page_fields
+
+    def _store_icons(self, html, data_urls, base):
+        if not data_urls:
+            return html
+        if len(self.icons) > 300:
+            self.icons.clear()
+        for i, data in enumerate(data_urls):
+            if not data or "," not in data:
+                continue
+            try:
+                raw = base64.b64decode(data.split(",", 1)[1])
+            except Exception:
+                continue
+            h = hashlib.sha1(raw).hexdigest()[:16]
+            self.icons[h] = raw
+            html = html.replace("__S2M_ICON_%d__" % i,
+                                "%s/__s2m/icon/%s.png" % (base, h))
+        return html
 
     def close(self):
         if self.cdp is not None:
@@ -1106,7 +1134,8 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
             self._send_bytes(400, [("Content-Type", "text/plain")],
                              b"bad click target")
             return
-        out = self.state.js_click(url, index, fields, text, history)
+        out = self.state.js_click(url, index, fields, text, history,
+                                  self._self_base())
         if out is None:
             body = ("<html><body><h1>No se pudo ejecutar la acción</h1>"
                     "<p>Revisá que Chromium esté disponible.</p></body></html>")
@@ -1121,7 +1150,8 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
         new_hist = list(history)[:6] + [({"i": index, "t": text, "f": fields}
                                          if text or fields else {"i": index})]
         body = inject_actions(body, actions, page_fields,
-                              self._self_base(), final, new_hist[-6:])
+                              self._self_base(), final, new_hist[-6:],
+                              self.state.cfg)
         self.state.log("CLICK %s -> %s" % (url[:70], final[:70]))
         self._send_bytes(200, [("Content-Type", "text/html; charset=utf-8")],
                          body if isinstance(body, bytes) else body.encode("utf-8"))
@@ -1130,6 +1160,17 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
         split_path = urllib.parse.urlsplit(self.path)
         click_path = (split_path.path if split_path.scheme else
                       self.path.split("?", 1)[0])
+        if click_path.startswith("/__s2m/icon/"):
+            name = click_path.rsplit("/", 1)[-1]
+            if name.endswith(".png"):
+                name = name[:-4]
+            data = self.state.icons.get(name)
+            if data:
+                self._send_bytes(200, [("Content-Type", "image/png"),
+                                       ("Cache-Control", "max-age=3600")], data)
+            else:
+                self.send_error(404, "icon not found")
+            return
         if click_path == "/__s2m/click":
             self._handle_click()
             return
@@ -1264,7 +1305,7 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
             js_actions = None
             final_url = target
             if method == "GET" and self.state.browser and js_mode in ("auto", "always"):
-                rendered = self.state.js_render(target)
+                rendered = self.state.js_render(target, self._self_base())
                 if rendered is not None:
                     html, final_url, actions, page_fields = rendered
                     raw = html.encode("utf-8", "replace")
@@ -1283,7 +1324,8 @@ class S2MProxyHandler(BaseHTTPRequestHandler):
             out_body = distill_html(raw, ctype, final_url, caps, cfg)
             if js_actions is not None:
                 out_body = inject_actions(out_body, js_actions[0], js_actions[1],
-                                          self._self_base(), final_url, [])
+                                          self._self_base(), final_url, [],
+                                          self.state.cfg)
                 if isinstance(out_body, str):
                     out_body = out_body.encode("utf-8", "replace")
             out_hdrs.append(("Content-Type", "text/html; charset=utf-8"))

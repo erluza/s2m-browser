@@ -194,6 +194,12 @@ class CdpBrowser:
         self.ws = WebSocket(page["webSocketDebuggerUrl"], timeout=self.timeout)
         self._call("Page.enable", {})
         self._call("Runtime.enable", {})
+        try:
+            self._call("Emulation.setDeviceMetricsOverride", {
+                "width": 720, "height": 480,
+                "deviceScaleFactor": 1, "mobile": False})
+        except Exception:
+            pass
         return self
 
     def stop(self):
@@ -282,6 +288,105 @@ class CdpBrowser:
   return removed;
 })()
 """)
+
+    def inject_styles(self):
+        """Copy browser-computed extras into inline style attributes.
+
+        libcss does not expose border-radius, box-shadow, filter, gap or grid
+        columns, so the real browser writes them as inline declarations that
+        the PS2 engine parses.
+        """
+        return self.eval("""
+(function(){
+  var count = 0;
+  var all = document.querySelectorAll('body *');
+  for (var i = 0; i < all.length; i++) {
+    var el = all[i];
+    var cs = getComputedStyle(el);
+    var extra = [];
+    if (cs.borderTopLeftRadius && cs.borderTopLeftRadius !== '0px')
+      extra.push('border-radius:' + cs.borderTopLeftRadius);
+    if (cs.boxShadow && cs.boxShadow !== 'none')
+      extra.push('box-shadow:' + cs.boxShadow);
+    if (cs.filter && cs.filter !== 'none')
+      extra.push('filter:' + cs.filter);
+    if (cs.gap && cs.gap !== 'normal' && cs.gap !== '0px')
+      extra.push('gap:' + cs.gap);
+    var disp = cs.display || '';
+    if (disp.indexOf('flex') >= 0 || disp.indexOf('grid') >= 0) {
+      if (cs.gridTemplateColumns && cs.gridTemplateColumns !== 'none')
+        extra.push('grid-template-columns:' + cs.gridTemplateColumns);
+      var kids = el.children;
+      var inject = kids.length >= 2 && !el.closest('table');
+      for (var k = 0; inject && k < kids.length && k < 8; k++) {
+        var kw = getComputedStyle(kids[k]).width;
+        if (kw && kw !== 'auto' && parseFloat(kw) > 0) {
+          kids[k].setAttribute('style',
+            (kids[k].getAttribute('style') || '') + ';width:' + kw);
+        }
+      }
+    }
+    if (extra.length) {
+      el.setAttribute('style',
+        (el.getAttribute('style') || '') + ';' + extra.join(';'));
+      count++;
+    }
+  }
+  return count;
+})()
+""")
+
+    def rasterize_icons(self, base):
+        """Replace small inline SVGs with PNG data URLs the PS2 can decode."""
+        script = """
+(function(){
+  var svgs = Array.prototype.slice.call(document.querySelectorAll('svg')).slice(0, 16);
+  var out = [];
+  function done(i, data){ out[i] = data; }
+  return Promise.all(svgs.map(function(el, idx){
+    return new Promise(function(resolve){
+      var r = el.getBoundingClientRect();
+      if (r.width < 6 || r.height < 6 || r.width > 96 || r.height > 96) {
+        return resolve(null);
+      }
+      var w = Math.round(r.width), h = Math.round(r.height);
+      var clone = el.cloneNode(true);
+      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      var cs = getComputedStyle(el);
+      clone.style.color = cs.color;
+      clone.style.fill = cs.fill && cs.fill !== 'none' ? cs.fill : cs.color;
+      clone.setAttribute('width', w);
+      clone.setAttribute('height', h);
+      var xml = new XMLSerializer().serializeToString(clone);
+      var url = URL.createObjectURL(new Blob([xml], {type: 'image/svg+xml'}));
+      var img = new Image();
+      img.onload = function(){
+        try {
+          var c = document.createElement('canvas');
+          c.width = w * 2; c.height = h * 2;
+          var ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          var data = c.toDataURL('image/png');
+          var repl = document.createElement('img');
+          repl.setAttribute('src', '__S2M_ICON_' + idx + '__');
+          repl.setAttribute('width', String(w));
+          repl.setAttribute('height', String(h));
+          repl.setAttribute('alt', '');
+          el.parentNode.replaceChild(repl, el);
+          resolve(data);
+        } catch (e) { resolve(null); }
+      };
+      img.onerror = function(){ resolve(null); };
+      img.src = url;
+    });
+  })).then(function(list){ return list; });
+})()
+"""
+        try:
+            data = self.eval(script, await_promise=True, timeout=40)
+        except Exception:
+            return []
+        return data or []
 
     def html(self):
         return self.eval("document.documentElement.outerHTML") or ""

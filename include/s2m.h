@@ -92,7 +92,27 @@ typedef struct S2M_Style {
     uint8_t display_none;
     uint8_t display_block;
     uint8_t is_flex;
+    uint8_t is_grid;
     uint8_t list_none;
+    uint8_t position;      /* 0 static, 1 relative, 2 absolute, 3 fixed */
+    int16_t pos_t, pos_r, pos_b, pos_l;
+    uint8_t pos_t_set, pos_r_set, pos_b_set, pos_l_set;
+    int16_t width, width_pct;   /* width_pct: 0..100 */
+    uint8_t width_set, width_is_pct;
+    int16_t gap; uint8_t gap_set;
+    int16_t line_height; uint8_t line_height_set;
+    uint8_t text_transform;  /* 0 none, 1 upper, 2 lower, 3 capitalize */
+    uint8_t grid_cols;
+    uint8_t flex_wrap;
+    uint8_t align_center;
+    uint8_t justify;       /* 0 start, 1 center, 2 end, 3 between */
+    int16_t radius;
+    int16_t shadow_dx, shadow_dy, shadow_blur;
+    uint32_t shadow_color;
+    uint8_t shadow_set;
+    uint8_t filter_invert, filter_gray;
+    uint8_t opacity;       /* 0..255 */
+    uint8_t z_index;
     uint8_t scale;       /* 1 or 2 */
     uint8_t align;       /* 0 left, 1 center, 2 right */
     uint8_t bg_set;
@@ -227,6 +247,8 @@ typedef struct S2M_Rect {
     uint32_t color;
     uint8_t kind;       /* 0 rule, 1 box, 2 filled background */
     uint8_t on_light;
+    uint8_t radius;
+    uint8_t alpha;      /* 0 = opaque */
 } S2M_Rect;
 
 typedef struct S2M_Image {
@@ -234,6 +256,10 @@ typedef struct S2M_Image {
     uint16_t w, h;
     int sw, sh;
     const uint32_t *pixels; /* ARGB */
+    uint8_t radius;
+    uint8_t invert;
+    uint8_t gray;
+    uint8_t opacity;
 } S2M_Image;
 
 typedef struct S2M_FieldRect {

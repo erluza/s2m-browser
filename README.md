@@ -116,6 +116,12 @@ runtime and draws through gsKit.
   blocks is darkened to keep contrast.
 - Images honour the `width`/`height` attributes, so logos and thumbnails keep
   their intended size.
+- Box shadows, rounded corners, `filter: invert/grayscale` and opacity are
+  applied to blocks and images.
+- Absolute positioning (`top/left/right/bottom`, `z-index`) is honoured, and
+  `line-height`/`text-transform` affect text metrics.
+- Inline SVG icons are rasterised to PNG by the proxy browser and drawn by the
+  PS2 as images.
 - Paragraphs, headings, lists, tables, `pre`, `blockquote`, links, forms,
   images and entities.
 - PNG/JPEG/GIF/BMP images with alpha and scaling (`stb_image`).
@@ -365,10 +371,13 @@ memory.
   `background-image` or gradients.
 - **CSS:** libcss resolves selectors, cascade, specificity and inheritance.
   Layout applies colour, typography, alignment, whitespace, `display`,
-  `visibility`, margins, padding, `max-width`, block backgrounds, top/bottom
-  borders and an equal-column approximation of flex/grid rows (2–4 children).
-  Floats, flex wrapping, positioning, `gap`, shadows, rounded corners,
-  filters and `@import` are not applied yet.
+  `visibility`, margins, padding, `max-width`, explicit widths, block
+  backgrounds, top/bottom borders, rounded corners, shadows, filters,
+  line-height, text-transform, absolute positioning and a column/wrap
+  approximation of flex/grid rows (up to 4 columns).
+- **Not supported:** floats, CSS grid line placement, `@import`, web fonts
+  (the renderer keeps its bitmap font), and filters other than invert,
+  grayscale and opacity.
 - **Cookies:** session jar in RAM, without `HttpOnly`, `Secure` or `SameSite`.
 - **Tabs:** maximum four, cached in RAM; they are not restored on restart.
 - **4:3:** this is a 640 px viewport centered in the 480p output, not a GS mode

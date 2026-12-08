@@ -253,6 +253,13 @@ El proxy aplica transformaciones generales antes de entregar la página:
   DOM final. Antes de entregarlo **poda** los nodos que el navegador mantiene
   ocultos (`display:none`, tamaño ≤1 px, opacidad 0, menús fuera de pantalla),
   lo que elimina mega-menús y diálogos cerrados de sitios como GitHub.
+- **Estilos calculados:** el navegador inyecta en cada elemento los valores
+  computados de `border-radius`, `box-shadow`, `filter`, `gap`, columnas de
+  grid y el ancho de los hijos de flex/grid. libcss no expone esas
+  propiedades, así que viajan como `style` inline y el motor C las dibuja.
+- **Iconos SVG:** los `<svg>` pequeños se rasterizan en el navegador a PNG y
+  el proxy los sirve en `/__s2m/icon/<hash>.png`, de modo que `stb_image` los
+  decodifica en la PS2.
 - **Acciones:** los controles que solo funcionan con JS (botones con `onclick`,
   filas sin `href`) se publican al final de la página como enlaces o
   formularios hacia `http://<proxy>:8080/__s2m/click`. Al activarlos, el proxy

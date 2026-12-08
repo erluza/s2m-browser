@@ -46,6 +46,51 @@ static void fill(uint32_t *fb, int fbw, int fbh, int x, int y, int w, int h,
             putpx(fb, fbw, fbh, xx, yy, c);
 }
 
+static int in_round(int cx, int cy, int w, int h, int r)
+{
+    int dx, dy;
+    if (r <= 0 || w <= 0 || h <= 0)
+        return 1;
+    if (r > w / 2) r = w / 2;
+    if (r > h / 2) r = h / 2;
+    if (cx < r && cy < r) {
+        dx = r - 1 - cx; dy = r - 1 - cy;
+        return dx * dx + dy * dy <= r * r;
+    }
+    if (cx >= w - r && cy < r) {
+        dx = cx - (w - r); dy = r - 1 - cy;
+        return dx * dx + dy * dy <= r * r;
+    }
+    if (cx < r && cy >= h - r) {
+        dx = r - 1 - cx; dy = cy - (h - r);
+        return dx * dx + dy * dy <= r * r;
+    }
+    if (cx >= w - r && cy >= h - r) {
+        dx = cx - (w - r); dy = cy - (h - r);
+        return dx * dx + dy * dy <= r * r;
+    }
+    return 1;
+}
+
+static void fill_round(uint32_t *fb, int fbw, int fbh, int x, int y,
+                       int w, int h, uint32_t c, int r, int alpha)
+{
+    int yy, xx;
+    for (yy = 0; yy < h; ++yy) {
+        int py = y + yy;
+        if (py < 0 || py >= fbh) continue;
+        for (xx = 0; xx < w; ++xx) {
+            int px = x + xx;
+            if (px < 0 || px >= fbw) continue;
+            if (!in_round(xx, yy, w, h, r)) continue;
+            if (alpha > 0)
+                putpx_alpha(fb, fbw, fbh, px, py, c, alpha);
+            else
+                putpx(fb, fbw, fbh, px, py, c);
+        }
+    }
+}
+
 static void draw_image(uint32_t *fb, int fbw, int fbh,
                        const S2M_Image *im, int scroll)
 {
@@ -64,9 +109,23 @@ static void draw_image(uint32_t *fb, int fbw, int fbh,
             int sx = (int)((long long)dx * im->sw / im->w);
             uint32_t s = im->pixels[sy * im->sw + sx];
             uint32_t a = (s >> 24) & 0xFF;
+            uint32_t sr = (s >> 16) & 0xFF, sg = (s >> 8) & 0xFF, sb = s & 0xFF;
             int px = im->x + dx;
             if (px < 0 || px >= fbw)
                 continue;
+            if (im->radius > 0 &&
+                !in_round(dx, dy, im->w, im->h, im->radius))
+                continue;
+            if (im->invert) {
+                sr = 255 - sr; sg = 255 - sg; sb = 255 - sb;
+            }
+            if (im->gray) {
+                uint32_t l = (sr * 77 + sg * 150 + sb * 29) >> 8;
+                sr = sg = sb = l;
+            }
+            if (im->opacity < 255)
+                a = a * im->opacity / 255;
+            s = (a << 24) | (sr << 16) | (sg << 8) | sb;
             if (a == 0)
                 continue;
             if (a == 255) {
@@ -251,7 +310,11 @@ void s2m_render_theme(const S2M_Layout *l, uint32_t *fb, int fbw, int fbh,
         int y = r->y - scroll;
         uint32_t c = r->on_light ? r->color : theme_color(r->color, dark);
         if (r->kind == 2) {
-            fill(fb, fbw, fbh, r->x, y, r->w, r->h, c);
+            if (r->radius > 0 || r->alpha > 0)
+                fill_round(fb, fbw, fbh, r->x, y, r->w, r->h, c,
+                           r->radius, r->alpha);
+            else
+                fill(fb, fbw, fbh, r->x, y, r->w, r->h, c);
         } else if (r->kind == 0) {
             fill(fb, fbw, fbh, r->x, y, r->w, r->h > 0 ? r->h : 1, c);
         } else {
@@ -330,6 +393,10 @@ void s2m_blit_image(uint32_t *fb, int fbw, int fbh, int x, int y, int w, int h,
     im.sw = sw;
     im.sh = sh;
     im.pixels = pixels;
+    im.radius = 0;
+    im.invert = 0;
+    im.gray = 0;
+    im.opacity = 255;
     draw_image(fb, fbw, fbh, &im, 0);
 }
 

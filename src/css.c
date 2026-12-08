@@ -733,6 +733,137 @@ static void apply_box(S2M_Style *s, const css_computed_style *st, int base)
     }
 }
 
+
+static int parse_len(const char **pp, int *is_pct)
+{
+    const char *p = *pp;
+    int v = 0, frac = 0, div = 1, any = 0;
+    while (*p == ' ') p++;
+    while (*p >= '0' && *p <= '9') { v = v * 10 + (*p - '0'); p++; any = 1; }
+    if (*p == '.') {
+        p++;
+        while (*p >= '0' && *p <= '9') { frac = frac * 10 + (*p - '0'); div *= 10; p++; any = 1; }
+    }
+    if (!any) { *pp = p; return 0; }
+    v = v + (div > 1 ? (frac * 10 + div / 2) / div : 0);
+    if (*p == '%') { if (is_pct) *is_pct = 1; p++; }
+    else if (is_pct) *is_pct = 0;
+    if (*p == 'p' && p[1] == 'x') p += 2;
+    else if (*p == 'r' && p[1] == 'e' && p[2] == 'm') { v *= 16; p += 3; }
+    else if (*p == 'e' && p[1] == 'm') { v *= 16; p += 2; }
+    *pp = p;
+    return v;
+}
+
+static uint32_t parse_shadow_color(const char *v, int *alpha)
+{
+    const char *p;
+    *alpha = 90;
+    if ((p = strstr(v, "rgba(")) != NULL || (p = strstr(v, "rgb(")) != NULL) {
+        int r = 0, g = 0, b = 0;
+        p += 4;
+        while (*p == ' ') p++;
+        r = (int)strtol(p, (char **)&p, 10);
+        while (*p == ' ' || *p == ',') p++;
+        g = (int)strtol(p, (char **)&p, 10);
+        while (*p == ' ' || *p == ',') p++;
+        b = (int)strtol(p, (char **)&p, 10);
+        while (*p == ' ' || *p == ',') p++;
+        if (*p != ')') {
+            double a = strtod(p, (char **)&p);
+            *alpha = (int)(a * 255.0);
+            if (*alpha < 0) *alpha = 0;
+            if (*alpha > 255) *alpha = 255;
+        }
+        return ((uint32_t)(r & 255) << 16) | ((uint32_t)(g & 255) << 8) |
+               (uint32_t)(b & 255);
+    }
+    if ((p = strchr(v, '#')) != NULL) {
+        unsigned long c = strtoul(p + 1, NULL, 16);
+        if (strlen(p + 1) >= 6)
+            return (uint32_t)(c & 0xFFFFFFu);
+    }
+    return 0;
+}
+
+static void apply_extra_style(S2M_Node *n)
+{
+    const char *css = s2m_attr_cstr(n, "style");
+    char buf[1024];
+    char *p, *end;
+    if (css == NULL || *css == 0)
+        return;
+    snprintf(buf, sizeof(buf), "%s", css);
+    p = buf;
+    while (p != NULL && *p != 0) {
+        char *semi = strchr(p, ';');
+        char *colon;
+        if (semi != NULL) *semi = 0;
+        colon = strchr(p, ':');
+        if (colon != NULL) {
+            const char *v = colon + 1;
+            *colon = 0;
+            while (*p == ' ') p++;
+            while (*v == ' ') v++;
+            if (strcasecmp(p, "border-radius") == 0) {
+                int pct = 0;
+                n->style.radius = (int16_t)clamp_px(parse_len(&v, &pct), 0, 64);
+            } else if (strcasecmp(p, "box-shadow") == 0) {
+                int alpha = 90, pct = 0;
+                uint32_t col = parse_shadow_color(v, &alpha);
+                const char *q = v;
+                int dx, dy, blur;
+                while (*q == ' ') q++;
+                if (strncmp(q, "rgba(", 5) == 0 || strncmp(q, "rgb(", 4) == 0) {
+                    const char *close = strchr(q, ')');
+                    q = close != NULL ? close + 1 : q;
+                } else if (*q == '#') {
+                    while (*q != 0 && *q != ' ') q++;
+                }
+                dx = parse_len(&q, &pct);
+                dy = parse_len(&q, &pct);
+                blur = parse_len(&q, &pct);
+                n->style.shadow_dx = (int16_t)clamp_px(dx, -32, 32);
+                n->style.shadow_dy = (int16_t)clamp_px(dy, -32, 32);
+                n->style.shadow_blur = (int16_t)clamp_px(blur, 0, 48);
+                n->style.shadow_color = col;
+                n->style.shadow_set = alpha > 0;
+                n->style.opacity = (uint8_t)alpha;
+            } else if (strcasecmp(p, "filter") == 0) {
+                if (strstr(v, "invert(1") != NULL) n->style.filter_invert = 1;
+                if (strstr(v, "grayscale(1") != NULL) n->style.filter_gray = 1;
+            } else if (strcasecmp(p, "gap") == 0) {
+                int pct = 0;
+                n->style.gap = (int16_t)clamp_px(parse_len(&v, &pct), 0, 64);
+                n->style.gap_set = 1;
+            } else if (strcasecmp(p, "grid-template-columns") == 0) {
+                int cols = 0;
+                const char *q = v;
+                while (*q) {
+                    if ((*q >= '0' && *q <= '9')) {
+                        cols++;
+                        while (*q != 0 && *q != ' ') q++;
+                    } else {
+                        q++;
+                    }
+                }
+                if (cols > 0 && cols <= 8)
+                    n->style.grid_cols = (uint8_t)cols;
+            } else if (strcasecmp(p, "width") == 0) {
+                int pct = 0;
+                int w = parse_len(&v, &pct);
+                if (w > 0 && w < 4096) {
+                    n->style.width = (int16_t)w;
+                    n->style.width_is_pct = (uint8_t)pct;
+                    n->style.width_set = 1;
+                }
+            }
+        }
+        p = semi != NULL ? semi + 1 : NULL;
+    }
+    (void)end;
+}
+
 static void apply_computed(S2M_Node *n, const css_computed_style *st)
 {
     S2M_Style *s = &n->style;
@@ -817,6 +948,81 @@ static void apply_computed(S2M_Node *n, const css_computed_style *st)
     if (v != CSS_VISIBILITY_INHERIT &&
         (v == CSS_VISIBILITY_HIDDEN || v == CSS_VISIBILITY_COLLAPSE))
         s->display_none = 1;
+
+    v = css_computed_position(st);
+    if (v == CSS_POSITION_RELATIVE) s->position = 1;
+    else if (v == CSS_POSITION_ABSOLUTE) s->position = 2;
+    else if (v == CSS_POSITION_FIXED) s->position = 3;
+
+    v = css_computed_top(st, &len, &unit);
+    if (v == CSS_TOP_SET) {
+        s->pos_t = (int16_t)clamp_px(unit_px(len, unit, font_px, g_viewport_w), -2000, 2000);
+        s->pos_t_set = 1;
+    }
+    v = css_computed_left(st, &len, &unit);
+    if (v == CSS_TOP_SET) {
+        s->pos_l = (int16_t)clamp_px(unit_px(len, unit, font_px, g_viewport_w), -2000, 2000);
+        s->pos_l_set = 1;
+    }
+    v = css_computed_right(st, &len, &unit);
+    if (v == CSS_TOP_SET) {
+        s->pos_r = (int16_t)clamp_px(unit_px(len, unit, font_px, g_viewport_w), -2000, 2000);
+        s->pos_r_set = 1;
+    }
+    v = css_computed_bottom(st, &len, &unit);
+    if (v == CSS_TOP_SET) {
+        s->pos_b = (int16_t)clamp_px(unit_px(len, unit, font_px, g_viewport_w), -2000, 2000);
+        s->pos_b_set = 1;
+    }
+    v = css_computed_width(st, &len, &unit);
+    if (v == CSS_WIDTH_SET) {
+        int pct = (unit == CSS_UNIT_PCT);
+        int w = unit_px(len, unit, font_px, g_viewport_w);
+        if (w > 0 && w < 4096) {
+            s->width = (int16_t)w;
+            s->width_is_pct = (uint8_t)pct;
+            s->width_set = 1;
+        }
+    }
+    if (css_computed_opacity(st, &len) == CSS_OPACITY_SET) {
+        int op = FIXTOINT(len * 255);
+        s->opacity = (uint8_t)clamp_px(op, 0, 255);
+    }
+    v = css_computed_flex_wrap(st);
+    s->flex_wrap = (v == CSS_FLEX_WRAP_WRAP || v == CSS_FLEX_WRAP_WRAP_REVERSE);
+    v = css_computed_align_items(st);
+    s->align_center = (v == CSS_ALIGN_ITEMS_CENTER);
+    v = css_computed_justify_content(st);
+    if (v == CSS_JUSTIFY_CONTENT_CENTER) s->justify = 1;
+    else if (v == CSS_JUSTIFY_CONTENT_FLEX_END) s->justify = 2;
+    else if (v == CSS_JUSTIFY_CONTENT_SPACE_BETWEEN ||
+             v == CSS_JUSTIFY_CONTENT_SPACE_AROUND ||
+             v == CSS_JUSTIFY_CONTENT_SPACE_EVENLY) s->justify = 3;
+    {
+        int32_t z = 0;
+        if (css_computed_z_index(st, &z) == CSS_Z_INDEX_SET)
+            s->z_index = (uint8_t)clamp_px((int)z, 0, 255);
+    }
+    s->is_grid = (css_computed_display(st, false) == CSS_DISPLAY_GRID);
+
+    v = css_computed_line_height(st, &len, &unit);
+    if (v == CSS_LINE_HEIGHT_DIMENSION) {
+        int px = unit_px(len, unit, font_px, g_viewport_w);
+        if (px >= 10 && px <= 96) {
+            s->line_height = (int16_t)px;
+            s->line_height_set = 1;
+        }
+    } else if (v == CSS_LINE_HEIGHT_NUMBER) {
+        int px = (int)(FIXTOFLT(len) * font_px);
+        if (px >= 10 && px <= 96) {
+            s->line_height = (int16_t)px;
+            s->line_height_set = 1;
+        }
+    }
+    v = css_computed_text_transform(st);
+    if (v == CSS_TEXT_TRANSFORM_UPPERCASE) s->text_transform = 1;
+    else if (v == CSS_TEXT_TRANSFORM_LOWERCASE) s->text_transform = 2;
+    else if (v == CSS_TEXT_TRANSFORM_CAPITALIZE) s->text_transform = 3;
 }
 
 static void style_tree(CssCtx *c, css_select_ctx *ctx, const css_unit_ctx *unit,
@@ -834,6 +1040,7 @@ static void style_tree(CssCtx *c, css_select_ctx *ctx, const css_unit_ctx *unit,
             apply_computed(n, res->styles[CSS_PSEUDO_ELEMENT_NONE]);
         }
         s2m_apply_presentational(n);
+        apply_extra_style(n);
     }
     /* Recurse while the parent's computed style is still alive: libcss
        resolves inheritance through the parent's node data. */
